@@ -1,0 +1,726 @@
+package approov
+
+import (
+	"bytes"
+	"crypto/ecdsa"
+	"crypto/hmac"
+	"crypto/sha256"
+	"crypto/x509"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math/big"
+	"net/http"
+	"os"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+	// "github.com/gin-gonic/gin"
+)
+
+// what i need to extract from the config file
+type Config struct {
+	ArcEncodingSecret string `json:"arcEncodingSecret"`
+	DefaultPassJWKS   JWKS   `json:"defaultPassJWKS"`
+}
+
+// extract the key
+type secret struct {
+	K string `json:"k"`
+}
+
+//
+
+var OutputError bool = false
+
+// extract the key's info
+type JWKS struct {
+	Keys []secret `json:"keys"`
+}
+
+// signature struct to hold the signature and its metadata
+type ResolvedSignature struct {
+	// signature
+	Label             string
+	RawSingatureInput string
+	SignatureBytes    []byte
+	SignatureInput    string
+	// metadata
+	Metadata Metadata
+}
+
+// metadata struct to hold the metadata
+type Metadata struct {
+	Algorithm   string
+	TimeCreated int
+	TimeExpired int
+}
+
+// EndpointPolicy defines the specific rules for an endpoint
+type EndpointPolicy struct {
+	Public         bool     // Skip all Approov checks
+	BindingHeaders []string // Empty slice if binding is not required, most be lower case, e.g. "authorization"
+	RequireSigning bool     // True if message signing is mandatory
+	SigningLabel   string   // The label to look for in the Signature-Input header, "install" by default, most e lower case
+}
+
+// SecurityManager holds the compiled routes and the fallback default
+type SecurityManager struct {
+	defaultPolicy EndpointPolicy
+	routes        map[Route]EndpointPolicy // Key: "METHOD /path" or "METHOD /template"
+}
+
+type Route struct {
+	Method string
+	Path   string
+}
+
+var WriteError bool = false
+
+// initialise the middleware only fog GIN
+// func MiddlewareGIN(base64Secret string) gin.HandlerFunc {
+// 	secret, err := base64.StdEncoding.DecodeString(base64Secret)
+// 	if err != nil {
+// 		fmt.Errorf("invalid approov secret base64 string: %v", err)
+// 	}
+//
+// 	return func(c *gin.Context) {
+// 		tokenStr := c.GetHeader("Approov-Token")
+// 		claims, err := verifyApproovToken(tokenStr, secret, time.Now().UTC())
+// 		if err != nil {
+// 			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": err.Error()})
+// 			return
+// 		}
+// 		if len(BindingHeader) > 0 {
+//
+// 			bindingValue, err := bindingValueForRequest(c.Request)
+// 			if err != nil {
+// 				c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": err.Error()})
+// 				return
+// 			}
+// 			if err := verifyApproovTokenBinding(claims, bindingValue); err != nil {
+// 				c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": err.Error()})
+// 				return
+// 			}
+// 		}
+//
+// 		c.Next()
+// 	}
+// }
+
+// initialise the middleware
+func Middleware(base64Secret string, sm *SecurityManager) func(http.Handler) http.Handler {
+	// decode the base64 secret
+	secret, _ := base64.StdEncoding.DecodeString(base64Secret)
+	// middleware
+	return func(next http.Handler) http.Handler {
+		// return a handler function that verifies the Approov token
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			// check if the approov token in the request header is valid
+			policy := sm.GetPolicy(r.Method, r.URL.Path)
+			if policy.Public {
+				// if the endpoint is public, skip the approov token verification
+				next.ServeHTTP(w, r)
+				return
+			}
+
+			tokenStr := r.Header.Get("Approov-Token")
+			// check if token valid
+			claims, err := verifyApproovToken(tokenStr, secret, time.Now().UTC())
+
+			if err != nil {
+				// log the error
+				w.Header().Set("Content-Type", "application/json")
+				// create a json response with the error message
+				w.WriteHeader(http.StatusUnauthorized)
+				json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+				if OutputError {
+					fmt.Printf("Approov token verification failed: %v\n", err)
+				}
+				return
+			}
+			//check token-binding
+			if len(policy.BindingHeaders) > 0 {
+				if ok, err := VerifyBinding(claims, r, policy.BindingHeaders); !ok {
+					w.WriteHeader(http.StatusUnauthorized)
+					if OutputError {
+						fmt.Printf("Approov token verification failed: %v\n", err)
+						return
+					}
+				}
+			}
+			// check the message signing
+			if policy.RequireSigning {
+				a, err := VerifyMessageSigning(claims, r)
+				if !a {
+					w.WriteHeader(http.StatusUnauthorized)
+					if OutputError {
+						fmt.Printf("Approov token verification failed: %v\n", err)
+					}
+					return
+				}
+			}
+			// continue the handler chain
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+// binding check
+func VerifyBinding(claims map[string]any, r *http.Request, bindingHeader []string) (bool, error) {
+	// get the binding value from the request headers
+	bindingValue, err := bindingValueForRequest(r, bindingHeader)
+	if err != nil {
+		return false, err
+	}
+	// check binding value
+	if err := verifyApproovTokenBinding(claims, bindingValue); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// enable output error
+func EnableOutputError() {
+	OutputError = true
+}
+
+// policy setting, use defaulPolicy = true for default settings for all endpoints (only approov token requiment)
+func NewPolicyManager(settings EndpointPolicy, defaulPolicy bool) (*SecurityManager, error) {
+	// Check if settings was left uninitialized / empty
+	if defaulPolicy {
+		{
+			settings = EndpointPolicy{
+				RequireSigning: false,     // Only approval / signing required
+				Public:         false,     // Defaults to false
+				BindingHeaders: nil,       // Defaults to nil
+				SigningLabel:   "install", // Optional label
+			}
+		}
+		return &SecurityManager{
+			defaultPolicy: settings,
+			routes:        make(map[Route]EndpointPolicy),
+		}, nil
+	}
+
+	if settings.Public && (len(settings.BindingHeaders) > 0 || settings.RequireSigning) {
+		return nil, fmt.Errorf("approov: route cannot be public and require binding/signing")
+	}
+	return &SecurityManager{
+		defaultPolicy: settings,
+		routes:        make(map[Route]EndpointPolicy),
+	}, nil
+
+}
+
+// add route the policy, path should have format /<your-endpoint>, you can write "" instead of method to match any method
+func (sm *SecurityManager) AddRoute(method string, path string, policy EndpointPolicy) error {
+	// normalize the path
+	m := strings.ToUpper(strings.TrimSpace(method))
+	if m == "" {
+		m = "*" // any method
+	}
+	p := strings.TrimSpace(path)
+	if !strings.HasPrefix(p, "/") {
+		return fmt.Errorf("approov: path %q must start with a leading slash", path)
+	}
+
+	// the policy cannot be public and require binding/signing at the same time
+	if policy.Public && (len(policy.BindingHeaders) > 0 || policy.RequireSigning) {
+		return fmt.Errorf("approov: route %s %s cannot be public and require binding/signing", m, p)
+	}
+	// set default rule for signing label
+	if policy.RequireSigning && policy.SigningLabel == "" {
+		policy.SigningLabel = "install"
+	}
+
+	// create a route
+	route := Route{Method: m, Path: p}
+	sm.routes[route] = policy
+
+	return nil
+}
+
+func (sm *SecurityManager) GetPolicy(method string, path string) EndpointPolicy {
+	m := strings.ToUpper(strings.TrimSpace(method))
+	p := strings.ToLower(strings.TrimSpace(path))
+
+	if policy, exists := sm.routes[Route{Method: m, Path: p}]; exists {
+		return policy
+	}
+
+	if policy, exists := sm.routes[Route{Method: "*", Path: p}]; exists {
+		return policy
+	}
+
+	return sm.defaultPolicy
+
+}
+
+// verify approov token binding
+func verifyApproovTokenBinding(claims map[string]any, bindingValue string) error {
+	// get pay claim from the approov token
+	pay, ok := claims["pay"].(string)
+	if !ok || !hasText(pay) {
+		return fmt.Errorf("token binding missing pay claim")
+	}
+
+	computed := hashBase64Std(bindingValue)
+	expected := strings.TrimSpace(pay)
+	// check if hash matches the expected value
+	if hmac.Equal([]byte(computed), []byte(expected)) {
+		return nil
+	}
+
+	return fmt.Errorf("invalid token binding")
+}
+
+func hasText(value string) bool {
+	return strings.TrimSpace(value) != ""
+}
+
+func hashBase64Std(value string) string {
+	hash := sha256.Sum256([]byte(value))
+	return base64.StdEncoding.EncodeToString(hash[:])
+}
+
+// extract the binding value from the request headers
+func bindingValueForRequest(r *http.Request, bindingHeader []string) (string, error) {
+	var builder strings.Builder
+	for _, headerName := range bindingHeader {
+		value, err := extractSingleHeaderValue(r.Header, headerName)
+		if err != nil {
+			return "", err
+		}
+		builder.WriteString(value)
+	}
+	return builder.String(), nil
+}
+
+// extract a single header value from the request headers
+func extractSingleHeaderValue(headers http.Header, name string) (string, error) {
+	values := headers.Values(name)
+	if len(values) != 1 {
+		return "", fmt.Errorf("header %s is missing, empty, or repeated", name)
+	}
+	value := strings.TrimSpace(values[0])
+	if value == "" {
+		return "", fmt.Errorf("header %s is missing, empty, or repeated", name)
+	}
+	return value, nil
+}
+
+// initialise the approov secret from the config file
+func Init() string {
+	data, err := loadEnvFile("approov-config.json")
+
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			panic("approov-config.json file not found; relying on environment variables")
+		} else {
+			panic("Failed to load approov config: " + err.Error())
+		}
+	}
+	// check if the data is base64url encoded and convert it to base64 if it is
+	if isBase64Url(data) {
+		result, _ := Base64URLToBase64(data)
+		return result
+	}
+	return data
+}
+
+// load the approov secret from the config file
+func loadEnvFile(path string) (string, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "", fmt.Errorf("failed to read file: %w", err)
+	}
+
+	var config Config
+	if err := json.Unmarshal(data, &config); err != nil {
+		return "", fmt.Errorf("failed to parse config file: %w", err)
+	}
+	return config.DefaultPassJWKS.Keys[0].K, nil
+
+}
+
+// verify the approov token
+func verifyApproovToken(rawToken string, secret []byte, now time.Time) (map[string]any, error) {
+	token := strings.TrimSpace(rawToken)
+	// no token
+	if token == "" {
+		return nil, fmt.Errorf("token is missing in the request headers")
+	}
+	// is token 3 parts
+	parts := strings.Split(token, ".")
+	if len(parts) != 3 {
+		return nil, fmt.Errorf("token format must have three segments")
+	}
+	// decode the token
+	headerBytes, err := decodeBase64URL(parts[0])
+	if err != nil {
+		return nil, fmt.Errorf("failed to decode token header: %w", err)
+	}
+	// parse the token
+	header, err := decodeJSONMap(headerBytes)
+	if err != nil {
+		return nil, fmt.Errorf("failed to parse token header: %w", err)
+	}
+	// does token uses correct algorithm
+	alg, ok := header["alg"].(string)
+	if !ok || alg != "HS256" {
+		return nil, fmt.Errorf("token signing method mismatch")
+	}
+	// decode the token signature
+	signature, err := decodeBase64URL(parts[2])
+	if err != nil {
+		return nil, fmt.Errorf("failed to decode token signature: %w", err)
+	}
+	// calculate expected signature
+	expected := hmacSHA256(secret, parts[0]+"."+parts[1])
+	// compare
+	if !hmac.Equal(signature, expected) {
+		return nil, fmt.Errorf("token signature mismatch")
+	}
+	// load the token payload
+	loadBytes, err := decodeBase64URL(parts[1])
+	if err != nil {
+		return nil, fmt.Errorf("failed to decode token payload: %w", err)
+	}
+
+	claims, err := decodeJSONMap(loadBytes)
+	if err != nil {
+		return nil, fmt.Errorf("failed to parse token payload: %w", err)
+	}
+	// validate the token expiration
+	if err := validateExpiration(claims, now); err != nil {
+		return nil, err
+	}
+	return claims, nil
+}
+
+func decodeBase64URL(value string) ([]byte, error) {
+	trimmed := strings.TrimSpace(value)
+	if trimmed == "" {
+		return nil, fmt.Errorf("empty base64url value")
+	}
+	if padding := len(trimmed) % 4; padding != 0 {
+		trimmed += strings.Repeat("=", 4-padding)
+	}
+	return base64.URLEncoding.DecodeString(trimmed)
+}
+
+func decodeJSONMap(data []byte) (map[string]any, error) {
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.UseNumber()
+	var payload map[string]any
+	if err := decoder.Decode(&payload); err != nil {
+		return nil, err
+	}
+	return payload, nil
+}
+
+func hmacSHA256(secret []byte, message string) []byte {
+	h := hmac.New(sha256.New, secret)
+	_, _ = h.Write([]byte(message))
+	return h.Sum(nil)
+}
+
+func validateExpiration(claims map[string]any, now time.Time) error {
+	expValue, ok := claims["exp"]
+	if !ok {
+		return fmt.Errorf("token missing exp claim")
+	}
+
+	exp, err := parseNumericClaim(expValue)
+	if err != nil {
+		return fmt.Errorf("token exp claim is invalid")
+	}
+
+	expiration := time.Unix(exp, 0)
+	if !expiration.After(now) {
+		return fmt.Errorf("token is expired")
+	}
+
+	return nil
+}
+
+func parseNumericClaim(value any) (int64, error) {
+	n, ok := value.(json.Number)
+	if !ok {
+		return 0, fmt.Errorf("exp must be a JSON number")
+	}
+	return n.Int64()
+}
+
+// check is base64secret url
+func isBase64Url(s string) bool {
+	_, err := base64.RawURLEncoding.DecodeString(s)
+	return err == nil
+}
+
+// translate base64url to base64
+func Base64URLToBase64(urlStr string) (string, error) {
+	data, err := base64.RawURLEncoding.DecodeString(urlStr)
+	if err != nil {
+		data, err = base64.URLEncoding.DecodeString(urlStr)
+		if err != nil {
+			return "", err
+		}
+	}
+	return base64.StdEncoding.EncodeToString(data), nil
+}
+
+// parse the ecdsa public key from base64
+func ParseECDSAPublicKey(base64Key string) (*ecdsa.PublicKey, error) {
+	// decode the base64 key
+	derBytes, err := base64.StdEncoding.DecodeString(base64Key)
+	if err != nil {
+		return nil, fmt.Errorf("failed to decode: ", err.Error())
+	}
+	// ensure the is correct
+	genericKey, err := x509.ParsePKIXPublicKey(derBytes)
+	if err != nil {
+		return nil, fmt.Errorf("failed to parse PKIX public key: %w", err.Error())
+	}
+	// verify is key specific ECDSA
+	pubKey, ok := genericKey.(*ecdsa.PublicKey)
+	if !ok {
+		return nil, fmt.Errorf("key is not an ECDSA public key (got %T)")
+	}
+
+	return pubKey, nil
+}
+
+// parse the signature and signature input headers into a map
+func parseDictionary(headerLines []string) map[string]string {
+	result := make(map[string]string)
+	// parse each line of the header
+	for _, line := range headerLines {
+		// RFC allows multiple entries separated by commas
+
+		entries := splitHeaderEntries(line)
+		for _, entry := range entries {
+			entry = strings.TrimSpace(entry)
+			if entry == "" {
+				continue
+			}
+
+			label, val, found := strings.Cut(entry, "=")
+			if found {
+				result[strings.TrimSpace(label)] = strings.TrimSpace(val)
+			}
+		}
+	}
+
+	return result
+}
+
+// creates a proper target-uri request link
+func resolveTargetURI(req *http.Request) string {
+	if req.URL.IsAbs() {
+		return req.URL.String()
+	}
+
+	scheme := "http"
+	if req.TLS != nil || req.Header.Get("X-Forwarded-Proto") == "https" {
+		scheme = "https"
+	}
+	return fmt.Sprintf("%s://%s%s", scheme, req.Host, req.URL.RequestURI())
+}
+
+// build the signature recept
+func BuildSignatureRecept(r *http.Request, rawInputSig string) (string, error) {
+	// extract the inner list of components
+	innerListRegex := regexp.MustCompile(`\((.*?)\)`)
+	componentRegex := regexp.MustCompile(`"([^"]+)"`)
+	match := innerListRegex.FindStringSubmatch(rawInputSig)
+	compMatches := componentRegex.FindAllStringSubmatch(match[1], -1)
+	var lines []string
+	for _, m := range compMatches {
+		comp := m[1]
+		compLower := strings.ToLower(comp)
+		var value string
+		// added components out of rawInput
+		switch compLower {
+		case "@method":
+			value = r.Method
+		case "@target-uri":
+			value = resolveTargetURI(r)
+		default:
+			value = r.Header.Get(comp)
+			if value == "" {
+				return "", fmt.Errorf("header %q not found in request", comp)
+			}
+			value = strings.TrimSpace(value)
+		}
+		lines = append(lines, fmt.Sprintf(`"%s": %s`, comp, value))
+	}
+	lines = append(lines, fmt.Sprintf(`"@signature-params": %s`, rawInputSig))
+	return strings.Join(lines, "\n"), nil
+}
+
+// splitHeaderEntries splits by commas while ignoring commas inside quoted strings
+func splitHeaderEntries(s string) []string {
+	var entries []string
+	var current strings.Builder
+	inQuotes := false
+
+	for i := 0; i < len(s); i++ {
+		ch := s[i]
+		if ch == '"' && (i == 0 || s[i-1] != '\\') {
+			inQuotes = !inQuotes
+		}
+		if ch == ',' && !inQuotes {
+			entries = append(entries, current.String())
+			current.Reset()
+			continue
+		}
+		current.WriteByte(ch)
+	}
+
+	if current.Len() > 0 {
+		entries = append(entries, current.String())
+	}
+	return entries
+}
+
+// find signatures, and return ready to verify siganture input and signature bytes
+func FindSignature(r *http.Request, targetLabelPrefix string) (*ResolvedSignature, error) {
+	// fetch signature and signature input
+	sigInputs := parseDictionary(r.Header.Values("Signature-Input"))
+	sigs := parseDictionary(r.Header.Values("Signature"))
+
+	if len(sigInputs) == 0 || len(sigs) == 0 {
+		return nil, fmt.Errorf("missing Signature or Signature-Input headers")
+	}
+
+	// matches spec label
+	for label, inputVal := range sigInputs {
+		if strings.HasPrefix(label, targetLabelPrefix) {
+			sigVal, exists := sigs[label]
+			if !exists {
+				return nil, fmt.Errorf("found Signature-Input for %q but no matching Signature", label)
+			}
+
+			// Clean binary sequence delimiters (:base64:)
+			sigClean := strings.Trim(sigVal, ":")
+			sigByte, err := base64.StdEncoding.DecodeString(sigClean)
+			if err != nil {
+				return nil, fmt.Errorf("failed to decode signature for %q: %w", label, err)
+			}
+			// build the signature input string for verification
+			sigInputClean, err := BuildSignatureRecept(r, inputVal)
+			if err != nil {
+				return nil, fmt.Errorf("failed to build signature base for %q: %w", label, err)
+			}
+			// parse the metadata
+			metadata, err := GetMetadata(r, inputVal)
+			if err != nil {
+				return nil, fmt.Errorf("failed to parse metadata for %q: %w", label, err)
+			}
+			// return all necessary data for signature and metadata verification
+			return &ResolvedSignature{
+				Label:             label,
+				RawSingatureInput: inputVal,
+				SignatureBytes:    sigByte,
+				SignatureInput:    sigInputClean,
+				Metadata:          metadata,
+			}, nil
+		}
+	}
+
+	return nil, fmt.Errorf("no signature found matching prefix %q", targetLabelPrefix)
+}
+
+// get metadata from the signature input
+func GetMetadata(r *http.Request, inputdata string) (Metadata, error) {
+	clean := strings.Trim(inputdata, "; ")
+	if clean == "" {
+		return Metadata{}, fmt.Errorf("metadata is missing")
+	}
+
+	params := make(map[string]string)
+	for _, part := range strings.Split(clean, ";") {
+		kv := strings.SplitN(strings.TrimSpace(part), "=", 2)
+		if len(kv) == 2 {
+			// Remove surrounding quotes from strings like "ecdsa-p256-sha256"
+			params[kv[0]] = strings.Trim(kv[1], `"`)
+		}
+	}
+
+	alg, ok := params["alg"]
+	if !ok {
+		return Metadata{}, fmt.Errorf("signature input missing 'alg' parameter")
+	}
+	createdStr, ok := params["created"]
+	if !ok {
+		return Metadata{}, fmt.Errorf("signature input missing 'created' parameter")
+	}
+	expiresStr, ok := params["expires"]
+	if !ok {
+		return Metadata{}, fmt.Errorf("signature input missing 'expires' parameter")
+	}
+
+	createTime, err := strconv.Atoi(createdStr)
+	if err != nil {
+		return Metadata{}, fmt.Errorf("invalid 'created' value: %w", err)
+	}
+	expireTime, err := strconv.Atoi(expiresStr)
+	if err != nil {
+		return Metadata{}, fmt.Errorf("invalid 'expires' value: %w", err)
+	}
+	return Metadata{alg, createTime, expireTime}, nil
+}
+
+// get signatures
+func verifyHandler(r *http.Request, label string) (*ResolvedSignature, error) {
+	// Look for a label matching "install" or your specific key
+	sig, err := FindSignature(r, label)
+	if err != nil {
+		return sig, fmt.Errorf("signature verification failed: %w", err)
+	}
+	return sig, nil
+}
+
+func VerifyMessageSigning(claims map[string]any, r *http.Request) (bool, error) {
+	// is public key in the approov token
+	ipkB64, ok := claims["ipk"].(string)
+	if !ok {
+		return false, fmt.Errorf("token missing ipk claim, make sure that you turn on it in your account")
+	}
+	// set the public key
+	ipk, err := ParseECDSAPublicKey(ipkB64)
+	if err != nil {
+		return false, fmt.Errorf("failed to parse ipk: %w", err)
+	}
+	// get the signatures from the request
+	sig, err := verifyHandler(r, "install")
+	if err != nil {
+		return false, fmt.Errorf("failed to find signatures header: %w", err)
+	}
+
+	//Verify the time stamp of the signature
+	if sig.Metadata.TimeExpired < int(time.Now().Unix()) || sig.Metadata.TimeCreated > int(time.Now().Unix()) {
+		return false, fmt.Errorf("signature is expired or create in the future")
+	}
+
+	// Verify the algorithm
+	if sig.Metadata.Algorithm != "ecdsa-p256-sha256" {
+		return false, fmt.Errorf("signature algorithm mismatch")
+	}
+
+	// Verify the signature
+	if len(sig.SignatureBytes) != 64 {
+		return false, fmt.Errorf("invalid signature length")
+	}
+	x := new(big.Int).SetBytes(sig.SignatureBytes[:32])
+	y := new(big.Int).SetBytes(sig.SignatureBytes[32:])
+	hash := sha256.Sum256([]byte(sig.SignatureInput))
+	if !ecdsa.Verify(ipk, hash[:], x, y) {
+		return false, fmt.Errorf("signature does not match the request")
+	}
+	return true, nil
+}
