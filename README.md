@@ -6,7 +6,7 @@ This project provides a server-side example of Approov token verification for a 
  - `/token-check` - requires a valid Approov token.
  - `/token-binding` - requires a valid Approov token which is bound to a header value.
  - `/token-double-binding` - requires a valid Approov token which is bound to two header values.
- - `/message-signing`
+ - `/message-signing` - requires a valid Approov token with install public key, signature and signature-input  
 
 In this example, Approov token check is implemented in `ApproovApplication.extension`. The responsibilities break down as follows:
 
@@ -51,7 +51,7 @@ Requests without valid token/binding are rejected with 401.
 ## Requirements:
 
 1. ***Approov account*** - If you're new, sign up for an [Approov trial account](https://approov.io/signup).
-2. ***Approov CLI initialized*** - Follow the [installation guide](https://ext.approov.io/docs/latest/approov-installation/#initializing-the-approov-cli) and confirm `approov whoami` works.
+2. ***Approov CLI 3.6 initialized*** - Follow the [installation guide](https://ext.approov.io/docs/latest/approov-installation/#initializing-the-approov-cli) and confirm `approov whoami` works.
 3. ***Install curl*** - Ensure the `curl` CLI is available.
 4. ***Create .env file*** - copy `.env.example` so there is a place to store the secret key.
     ```bash
@@ -74,8 +74,10 @@ approov secret -getBackendConfig approov-config.json
 *If you have all requirements, you can run*
 
 ```bash
-bash run-server.sh
+chmod +x run_server.sh test.sh scripts/*.sh
+bash run_server.sh
 ```
+
 
 This script:
 - Builds and starts the container via `scripts/build.sh` (`docker build` + `docker run`) and waits for `/approov-state` to be ready.
@@ -226,8 +228,22 @@ Cache-Control: no-cache
     - `Approov-Token`
     - Signature
     - Signature-input
+The server extract IPK (install public key) from the client side request and verify the signature with the signature-input. 
 
+- Guarantees that query parameters, headers, and request bodies cannot be modified in transit without invalidating the signature.
+- Even if an attacker steals an Approov-Token, they cannot use it because they do not have the private key stored on the genuine device.
+- Prevents replay attacks, it uses timestamps (created, expires) to ensure that a recorded request cannot be captured and resent later.
 
+The following example shows how the API responds when an Approov token with message signing is required.
+*Generate private key and link it with public key*
+```bash
+openssl ecparam -name prime256v1 -genkey -noout -out private_key.pem
+openssl ec -in private_key.pem -pubout -out public_key.pem
+```
+*attach public key into the approov token*
+```bash
+approov token -setIPK public_key.pem -genExample example.com
+```
 
 ## Reporting Issues
 
