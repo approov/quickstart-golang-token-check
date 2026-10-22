@@ -233,6 +233,7 @@ The server extract IPK (install public key) from the client side request and ver
 - Guarantees that query parameters, headers, and request bodies cannot be modified in transit without invalidating the signature.
 - Even if an attacker steals an Approov-Token, they cannot use it because they do not have the private key stored on the genuine device.
 - Prevents replay attacks, it uses timestamps (created, expires) to ensure that a recorded request cannot be captured and resent later.
+- Dynamic, only public key is static
 
 The following example shows how the API responds when an Approov token with message signing is required.
 *Generate private key and link it with public key*
@@ -240,10 +241,61 @@ The following example shows how the API responds when an Approov token with mess
 openssl ecparam -name prime256v1 -genkey -noout -out private_key.pem
 openssl ec -in private_key.pem -pubout -out public_key.pem
 ```
-*attach public key into the approov token*
+*Attach the public key to the Approov token and save the token in a variable:*
+
 ```bash
-approov token -setIPK public_key.pem -genExample example.com
+TOKEN=$(approov token -setIPK public_key.pem -genExample example.com | tail -n 1)
 ```
+
+*Define the signature parameters. They list the request parts that are signed, the algorithm, and the validity window:*
+
+```bash
+SIG_PARAMS='("@method" "approov-token");alg="ecdsa-p256-sha256";created="1744292750";expires="1999999999"'
+```
+
+*Build the signature base. This is the exact text the client signs and the server rebuilds from the incoming request. Each line is `"component": value`, and the last line is always `@signature-params`:*
+
+```bash
+SIG_BASE="\"@method\": GET
+\"approov-token\": ${TOKEN}
+\"@signature-params\": ${SIG_PARAMS}"
+```
+
+*Sign the base with the private key. OpenSSL returns a DER-encoded ECDSA signature, but the server expects raw `r||s` (64 bytes), so convert it and Base64-encode it:*
+
+```bash
+SIG=$(printf '%s' "$SIG_BASE" \
+  | openssl dgst -sha256 -sign private_key.pem \
+  | openssl asn1parse -inform DER \
+  | awk -F: '/INTEGER/ { h=$NF; while (length(h)<64) h="0" h; printf "%s", substr(h, length(h)-63) }' \
+  | xxd -r -p \
+  | openssl base64 -A)
+```
+
+*Send the request with the token, signature and signature input. The `install` label tells the server to verify with the install public key (IPK) inside the Approov token:*
+
+```bash
+curl -iX GET http://localhost:8080/message-signing \
+     -H "Approov-Token: ${TOKEN}" \
+     -H "Signature: install=:${SIG}:" \
+     -H "Signature-Input: install=${SIG_PARAMS}"
+```
+
+The response will be `200 OK` for this request:
+
+```text
+HTTP/1.1 200 OK
+Content-Type: application/json
+Cache-Control: no-cache
+```
+
+*The server responds with `401 Unauthorized` if any of these are true:*
+- *Any signed part changed after signing, such as the method or token.*
+- *The `Signature` or `Signature-Input` header is missing.*
+- *The signature was made with a key that doesn't match the IPK in the token.*
+- *The `expires` time has passed.*
+- *The algorithm isn't supported, such as `ecdsa-p384-sha384`.*
+
 
 ## Reporting Issues
 

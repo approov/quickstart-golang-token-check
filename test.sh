@@ -374,7 +374,7 @@ main() {
 		-H "approov-token: $(<"${TOKDIR}/approov_token_bind_auth_si_invalid")" \
 		"${BASE_URL}/token-double-binding"
 
-    # 4) Message Signing
+    # 4 Message Signing
     # Generate Key Pair
     openssl ecparam -name prime256v1 -genkey -noout -out "${TOKDIR}/private_key.pem"
     openssl ec -in "${TOKDIR}/private_key.pem" -pubout -out "${TOKDIR}/public_key.pem"
