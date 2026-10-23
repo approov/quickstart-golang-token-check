@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math/big"
 	"net/http"
 	"os"
@@ -685,6 +686,28 @@ func verifyHandler(r *http.Request, label string) (*ResolvedSignature, error) {
 	return sig, nil
 }
 
+func ContentDigestMatch(r *http.Request) (bool, error) {
+	content_digest_request := r.Header.Get("Content-Digest")
+	if content_digest_request == "" {
+		return true, nil
+	}
+	bodyBytes, err := io.ReadAll(r.Body)
+	if err != nil {
+		return false, fmt.Errorf("failed to read request body: %w", err)
+	}
+	// Restore the io.ReadCloser to its original state
+	r.Body = io.NopCloser(bytes.NewBuffer(bodyBytes))
+	// calculate the sha256 hash of the content body
+	hash := sha256.Sum256(bodyBytes)
+	// encode the hash to base64
+	hashB64 := base64.StdEncoding.EncodeToString(hash[:])
+	// compare the hash with the content-digest header
+	if content_digest_request != "sha-256=:"+hashB64+":" {
+		return false, fmt.Errorf("content-digest header does not match the content body")
+	}
+	return true, nil
+}
+
 func VerifyMessageSigning(claims map[string]any, r *http.Request) (bool, error) {
 	// is public key in the approov token
 	ipkB64, ok := claims["ipk"].(string)
@@ -701,7 +724,11 @@ func VerifyMessageSigning(claims map[string]any, r *http.Request) (bool, error) 
 	if err != nil {
 		return false, fmt.Errorf("failed to find signatures header: %w", err)
 	}
-
+	// Verify content digest
+	ok, err = ContentDigestMatch(r)
+	if !ok {
+		return false, fmt.Errorf("content-digest header does not match the content body: %w", err)
+	}
 	//Verify the time stamp of the signature
 	if sig.Metadata.TimeExpired < int(time.Now().Unix()) || sig.Metadata.TimeCreated > int(time.Now().Unix()) {
 		return false, fmt.Errorf("signature is expired or create in the future")

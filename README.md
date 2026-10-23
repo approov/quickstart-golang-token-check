@@ -107,7 +107,7 @@ This script:
 *The following example shows how the API responds when no Approov protection is applied.*
 
 ```bash
-curl -iX GET http://localhost:8080/unprotected
+curl -iX GET http://localhost:8088/unprotected
 ```
 
 The response will be `200 OK` for this request:
@@ -138,7 +138,7 @@ approov token -genExample example.com
 *Use the generated token in the `Approov-Token` header and `/token-check` endpoint.*
 
 ```bash
-curl -iX GET http://localhost:8080/token-check \
+curl -iX GET http://localhost:8088/token-check \
      -H "Approov-Token: valid_approov_token_here"
 ```
 
@@ -172,7 +172,7 @@ approov token -setDataHashInToken ExampleAuthToken== -genExample example.com
 *Use the generated token with binding in the Approov-Token and Authorization headers when calling the /token-binding endpoint.*
 
 ```bash
-curl -iX GET http://localhost:8080/token-binding \
+curl -iX GET http://localhost:8088/token-binding \
      -H "Approov-Token: valid_approov_token_here" \
      -H "Authorization: ExampleAuthToken=="
 ```
@@ -207,7 +207,7 @@ approov token -setDataHashInToken ExampleAuthToken==123 -genExample example.com
 *Use the generated token with two bindings in the Approov-Token and Authorization headers when calling the `/token-double-binding` endpoint.*
 
 ```bash
-curl -iX GET http://localhost:8080/token-double-binding \
+curl -iX GET http://localhost:8088/token-double-binding \
      -H "Approov-Token: valid_approov_token_here" \
      -H "Authorization: ExampleAuthToken==" \
      -H "SessionId: 123"
@@ -275,7 +275,7 @@ SIG=$(printf '%s' "$SIG_BASE" \
 *Send the request with the token, signature and signature input. The `install` label tells the server to verify with the install public key (IPK) inside the Approov token:*
 
 ```bash
-curl -iX GET http://localhost:8080/message-signing \
+curl -iX GET http://localhost:8088/message-signing \
      -H "Approov-Token: ${TOKEN}" \
      -H "Signature: install=:${SIG}:" \
      -H "Signature-Input: install=${SIG_PARAMS}"

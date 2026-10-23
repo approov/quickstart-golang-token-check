@@ -65,12 +65,12 @@ func startServer() {
 	policy.AddRoute("GET", "/approov-state", approov.EndpointPolicy{Public: true})
 	policy.AddRoute("GET", "/token-binding", approov.EndpointPolicy{BindingHeaders: []string{"Authorization"}})
 	policy.AddRoute("GET", "/token-double-binding", approov.EndpointPolicy{BindingHeaders: []string{"Authorization", "SessionId"}})
-	policy.AddRoute("GET", "/message-signing", approov.EndpointPolicy{RequireSigning: true})
+	policy.AddRoute("*", "/message-signing", approov.EndpointPolicy{RequireSigning: true})
 
 	// output errors
 	approov.EnableOutputError()
 	if !exists {
-		httpPort = "8080"
+		httpPort = "8088"
 	}
 
 	log.Println("Server listening on http://localhost:" + httpPort)
