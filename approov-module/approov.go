@@ -154,7 +154,7 @@ func Middleware(base64Secret string, sm *SecurityManager) func(http.Handler) htt
 			}
 			// check the message signing
 			if policy.RequireSigning {
-				a, err := VerifyMessageSigning(claims, r)
+				a, err := VerifyMessageSigning(claims, r, policy.SigningLabel)
 				if !a {
 					w.WriteHeader(http.StatusUnauthorized)
 					if OutputError {
@@ -708,7 +708,7 @@ func ContentDigestMatch(r *http.Request) (bool, error) {
 	return true, nil
 }
 
-func VerifyMessageSigning(claims map[string]any, r *http.Request) (bool, error) {
+func VerifyMessageSigning(claims map[string]any, r *http.Request, label string) (bool, error) {
 	// is public key in the approov token
 	ipkB64, ok := claims["ipk"].(string)
 	if !ok {
@@ -720,7 +720,7 @@ func VerifyMessageSigning(claims map[string]any, r *http.Request) (bool, error) 
 		return false, fmt.Errorf("failed to parse ipk: %w", err)
 	}
 	// get the signatures from the request
-	sig, err := verifyHandler(r, "install")
+	sig, err := verifyHandler(r, label)
 	if err != nil {
 		return false, fmt.Errorf("failed to find signatures header: %w", err)
 	}
