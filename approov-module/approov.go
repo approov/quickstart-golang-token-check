@@ -70,7 +70,7 @@ type EndpointPolicy struct {
 // SecurityManager holds the compiled routes and the fallback default
 type SecurityManager struct {
 	defaultPolicy EndpointPolicy
-	routes        map[Route]EndpointPolicy // Key: "METHOD /path" or "METHOD /template"
+	routes        map[Route]EndpointPolicy // Key: "METHOD", "path" or you can use method wildcard "*", "path"
 }
 
 type Route struct {
@@ -197,7 +197,7 @@ func NewPolicyManager(settings EndpointPolicy, defaulPolicy bool) (*SecurityMana
 				RequireSigning: false,     // Only approval / signing required
 				Public:         false,     // Defaults to false
 				BindingHeaders: nil,       // Defaults to nil
-				SigningLabel:   "install", // Optional label
+				SigningLabel:   "install", // signing label
 			}
 		}
 		return &SecurityManager{
