@@ -56,3 +56,6 @@ uploads/
 approov-config.json
 
 .config/
+
+private_key.pem
+public_key.pem

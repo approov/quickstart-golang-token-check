@@ -53,6 +53,9 @@ func approovTokenDoubleBindingHandler(response http.ResponseWriter, request *htt
 
 func messageSigningHandler(response http.ResponseWriter, request *http.Request) {
 	log.Println("Message signing")
+	if request.ContentLength > 0 {
+		log.Println("content: ", request.Body)
+	}
 	response.WriteHeader(http.StatusOK)
 }
 

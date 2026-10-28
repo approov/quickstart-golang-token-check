@@ -6,15 +6,15 @@ This project provides a server-side example of Approov token verification for a 
  - `/token-check` - requires a valid Approov token.
  - `/token-binding` - requires a valid Approov token which is bound to a header value.
  - `/token-double-binding` - requires a valid Approov token which is bound to two header values.
- - `/message-signing` - requires a valid Approov token with install public key, signature and signature-input  
+ - `/message-signing` - requires a valid Approov token with install public key, `Signature` and a `Signature-input`  
 
 In this example, Approov token check is implemented in `ApproovApplication.extension`. The responsibilities break down as follows:
 
 1. **JWT Approov Token validation (signature + expiry)** is implemented in [short but accurate name where in code](https://github.com/approov/ApproovApplication.ex#L-L)
 It verifies the HS256 signature and rejects tokens that are missing or past `exp`.
 
-2. **Token binding (pay + hash)** is handled by [short but accurate name where in code](https://github.com/approov/ApproovApplication.ex#L-L)
-It computes `base64url(sha256(binding_value))` and compares it to `pay` with a "name".
+2. **Token binding (pay + hash)** is handled by [short but accurate name where in code](https://github.com/approov/main.go#L351-L403)
+It computes `base64url(sha256(binding_value))` and compares it to `pay` claim with a "name".
 
 3. **Middleware enforcement** is done by [short but accurate name where in code](https://github.com/approov/ApproovApplication.ex#L-L)
 Requests without valid token/binding are rejected with 401.
@@ -24,6 +24,9 @@ Requests without valid token/binding are rejected with 401.
 5. **Protected route requirements** are defined in [short but accurate name where in code](https://github.com/approov/ApproovApplication.ex#L-L)
 
 6. **Protected routes are registered** in [short but accurate name where in code](https://github.com/approov/ApproovApplication.ex#L-L)
+
+7. **Message signing** is implemented in [short but accurate name where in code]()
+8. **Content-Digest** is implemented in [short but accurate name where in code]()
 
 ## Approov Token Verification Flow
 
@@ -48,7 +51,7 @@ Requests without valid token/binding are rejected with 401.
       If all checks pass → the request is trusted and processed `200 OK`.   
       If validation fails → the server responds with `401 Unauthorized`.
 
-## Requirements:
+## Requirements
 
 1. ***Approov account*** - If you're new, sign up for an [Approov trial account](https://approov.io/signup).
 2. ***Approov CLI 3.6 initialized*** - Follow the [installation guide](https://ext.approov.io/docs/latest/approov-installation/#initializing-the-approov-cli) and confirm `approov whoami` works.
@@ -58,20 +61,20 @@ Requests without valid token/binding are rejected with 401.
     cp .env.example .env
     ```
 
-5. ***Register API domain*** - point Approov at your backend API (default example.com):
+5. ***Register API domain*** - point Approov at your backend API (default: example.com):
    ```bash
    approov api -add example.com
    ```
 
 6. ***Install Docker and Docker Compose*** - follow the official guide: [Docker docs](https://docs.docker.com/get-started/get-docker/)
-7. You need to add your approov config file into root project
+7. ***Download the Approov backend config*** - save it to the project root:
 ```bash
 approov secret -getBackendConfig approov-config.json
 ```
 
 ## Try it yourself using Docker
 
-*If you have all requirements, you can run*
+*Once all requirements are met, run:*
 
 ```bash
 chmod +x run_server.sh test.sh scripts/*.sh
@@ -187,7 +190,7 @@ Cache-Control: no-cache
 
 *If you use an invalid or missing header or token, the server will respond with `401 Unauthorized`.*
 
-#### Approov Token Binding Check with Two Different Bound Values
+#### *Approov Token Binding Check with Two Different Bound Values*
 
 - The client sends three headers on authenticated API calls:
     - `Approov-Token`
@@ -198,7 +201,7 @@ Cache-Control: no-cache
 
 ***The following example shows how the API responds when an Approov token with two bindings is required.***
 
-*Generate a valid Approov token bound to the `Authorization` and `SessionId` headers:*
+*Generate a valid Approov token bound to the `Authorization` + `SessionId` headers:*
 
 ```bash
 approov token -setDataHashInToken ExampleAuthToken==123 -genExample example.com
@@ -226,17 +229,17 @@ Cache-Control: no-cache
 #### *4. Message Signing*
 - The client sends three headers on authenticated API calls:
     - `Approov-Token`
-    - Signature
-    - Signature-input
-The server extract IPK (install public key) from the client side request and verify the signature with the signature-input. 
+    - `Signature`
+    - `Signature-input`
+The server extracts the IPK (install public key) from the Approov token and verifies the signature using the Signature-Input parameters.
 
 - Guarantees that query parameters, headers, and request bodies cannot be modified in transit without invalidating the signature.
 - Even if an attacker steals an Approov-Token, they cannot use it because they do not have the private key stored on the genuine device.
-- Prevents replay attacks, it uses timestamps (created, expires) to ensure that a recorded request cannot be captured and resent later.
-- Dynamic, only public key is static
+- Prevents replay attacks: it uses timestamps (created, expires) to ensure that a recorded request cannot be captured and resent later.
+- Signatures are generated for each request; only the public key stays the same.
 
 The following example shows how the API responds when an Approov token with message signing is required.
-*Generate private key and link it with public key*
+*Generate a private key and derive its public key:*
 ```bash
 openssl ecparam -name prime256v1 -genkey -noout -out private_key.pem
 openssl ec -in private_key.pem -pubout -out public_key.pem
@@ -253,7 +256,7 @@ TOKEN=$(approov token -setIPK public_key.pem -genExample example.com | tail -n 1
 SIG_PARAMS='("@method" "approov-token");alg="ecdsa-p256-sha256";created="1744292750";expires="1999999999"'
 ```
 
-*Build the signature base. This is the exact text the client signs and the server rebuilds from the incoming request. Each line is `"component": value`, and the last line is always `@signature-params`:*
+*Build the signature base. This is the exact text the client signs and the server rebuilds from the incoming request. Each line is `"component": value`, and the last line is always `@signature-params`, also you can add `@target-uri`:*
 
 ```bash
 SIG_BASE="\"@method\": GET
@@ -296,6 +299,55 @@ Cache-Control: no-cache
 - *The `expires` time has passed.*
 - *The algorithm isn't supported, such as `ecdsa-p384-sha384`.*
 
+#### *5. Content-Digest*
+- The client sends the following:
+    - `Approov-Token`
+    - `Content-Digest`
+    - `Message Signing` (`Signature` and `Signature-input`)
+    - `Content`
+
+The server hashes the request body and compares it with the `Content-Digest` header. The digest can also be included in the `Signature`.
+
+For `Content-Digest` you need to generate a message signing request, you can reuse the existing Approov token.
+
+*You need to hash your content to create `Content-Digest` header:*
+```bash
+CONTENT='{"key": "value", "id": 123}'
+RAW_CONTENT_DIGEST="$(printf '%s' "${CONTENT}" | openssl dgst -sha256 -binary | openssl base64 -A)"
+CONTENT_DIGEST="sha-256=:${RAW_CONTENT_DIGEST}:"
+```
+
+*You have to change the method from GET to POST and add `Content-Digest` in your signature base:*
+
+```bash
+SIG_PARAMS='("@method" "approov-token" "content-digest");alg="ecdsa-p256-sha256";created="1744292750";expires="1999999999"'
+SIG_BASE="\"@method\": POST
+\"approov-token\": ${TOKEN}
+\"content-digest\": ${CONTENT_DIGEST}
+\"@signature-params\": ${SIG_PARAMS}"
+```
+*Then sign the signature*
+
+```bash
+SIG=$(printf '%s' "$SIG_BASE" \
+  | openssl dgst -sha256 -sign private_key.pem \
+  | openssl asn1parse -inform DER \
+  | awk -F: '/INTEGER/ { h=$NF; while (length(h)<64) h="0" h; printf "%s", substr(h, length(h)-63) }' \
+  | xxd -r -p \
+  | openssl base64 -A)
+```
+
+*Send the request with the token, signature, signature input, content digest and the content.*
+
+```bash
+curl -iX POST http://localhost:8088/message-signing \
+     -H "Content-Type: application/json" \
+     -H "Approov-Token: ${TOKEN}" \
+     -H "Signature: install=:${SIG}:" \
+     -H "Signature-Input: install=${SIG_PARAMS}" \
+     -H "Content-Digest: ${CONTENT_DIGEST}" \
+     -d "${CONTENT}"
+```
 
 ## Reporting Issues
 

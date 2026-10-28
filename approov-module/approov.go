@@ -479,7 +479,7 @@ func ParseECDSAPublicKey(base64Key string) (*ecdsa.PublicKey, error) {
 	// decode the base64 key
 	derBytes, err := base64.StdEncoding.DecodeString(base64Key)
 	if err != nil {
-		return nil, fmt.Errorf("failed to decode: ", err.Error())
+		return nil, fmt.Errorf("failed to decode: %w", err)
 	}
 	// ensure the is correct
 	genericKey, err := x509.ParsePKIXPublicKey(derBytes)
@@ -538,6 +538,9 @@ func BuildSignatureRecept(r *http.Request, rawInputSig string) (string, error) {
 	innerListRegex := regexp.MustCompile(`\((.*?)\)`)
 	componentRegex := regexp.MustCompile(`"([^"]+)"`)
 	match := innerListRegex.FindStringSubmatch(rawInputSig)
+	if len(match) < 2 {
+		return "", fmt.Errorf("invalid signature input format")
+	}
 	compMatches := componentRegex.FindAllStringSubmatch(match[1], -1)
 	var lines []string
 	for _, m := range compMatches {
@@ -702,8 +705,9 @@ func ContentDigestMatch(r *http.Request) (bool, error) {
 	// encode the hash to base64
 	hashB64 := base64.StdEncoding.EncodeToString(hash[:])
 	// compare the hash with the content-digest header
-	if content_digest_request != "sha-256=:"+hashB64+":" {
-		return false, fmt.Errorf("content-digest header does not match the content body")
+	content_digest_build := "sha-256=:" + hashB64 + ":"
+	if content_digest_request != content_digest_build {
+		return false, fmt.Errorf("does not match the content body")
 	}
 	return true, nil
 }
@@ -727,7 +731,7 @@ func VerifyMessageSigning(claims map[string]any, r *http.Request, label string) 
 	// Verify content digest
 	ok, err = ContentDigestMatch(r)
 	if !ok {
-		return false, fmt.Errorf("content-digest header does not match the content body: %w", err)
+		return false, fmt.Errorf("content-digest header: %w", err)
 	}
 	//Verify the time stamp of the signature
 	if sig.Metadata.TimeExpired < int(time.Now().Unix()) || sig.Metadata.TimeCreated > int(time.Now().Unix()) {

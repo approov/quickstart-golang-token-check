@@ -643,8 +643,8 @@ main() {
 
 
     # future signature
-    local CREATED_stale="1999999999"
-    local SIG_PARAMS='("@method" "approov-token");alg="ecdsa-p256-sha256";created='"${CREATED}"';expires='"${EXPIRES_exp}"
+    local CREATED_future="1999999999"
+    local SIG_PARAMS='("@method" "approov-token");alg="ecdsa-p256-sha256";created='"${CREATED_future}"';expires='"${EXPIRES}"
 
     local SIG_BASE
     SIG_BASE="\"@method\": GET
@@ -671,15 +671,20 @@ main() {
         "${BASE_URL}/message-signing"
 
 
-    # missing header: "name" is a signed component, but the request does not send it
-    local SIG_PARAMS='("@method" "approov-token" "name");alg="ecdsa-p256-sha256";created='"${CREATED}"';expires='"${EXPIRES}"
-    local SIG_BASE
-    SIG_BASE="\"@method\": GET
+
+
+    # correct content-digest
+    local CONTENT='{"key": "value", "id": 123}'
+    local RAW_CONTENT_DIGEST
+    RAW_CONTENT_DIGEST="$(printf '%s' "${CONTENT}" | openssl dgst -sha256 -binary | openssl base64 -A)"
+    local CONTENT_DIGEST="sha-256=:${RAW_CONTENT_DIGEST}:"
+
+    local SIG_PARAMS='("@method" "approov-token" "content-digest");alg="ecdsa-p256-sha256";created='"${CREATED}"';expires='"${EXPIRES}"
+    SIG_BASE="\"@method\": POST
 \"approov-token\": ${TOKEN_VAL}
-\"name\": andrew
+\"content-digest\": ${CONTENT_DIGEST}
 \"@signature-params\": ${SIG_PARAMS}"
 
-    local RAW_SIG
     RAW_SIG="$(printf '%s' "${SIG_BASE}" \
         | openssl dgst -sha256 -sign "${TOKDIR}/private_key.pem" \
         | openssl asn1parse -inform DER \
@@ -690,12 +695,41 @@ main() {
     local SIGNATURE_INPUT="install=${SIG_PARAMS}"
     local SIG_VAL="install=:${RAW_SIG}:"
 
+    # correct content digest
     run_test \
-        "Message Signing - missing header" \
-        "${failure_code}" \
+        "Message Signing - content-digest" \
+        "${success_code}" \
+        -H "Content-Type: application/json" \
         -H "approov-token: ${TOKEN_VAL}" \
         -H "Signature: ${SIG_VAL}" \
         -H "Signature-Input: ${SIGNATURE_INPUT}" \
+        -H "Content-Digest: ${CONTENT_DIGEST}" \
+        -d "${CONTENT}" \
+        "${BASE_URL}/message-signing"
+
+
+    # invalid content digest
+    local INVALID_CONTENT_DIGEST="sha-256=:invalidcontentdigestvalue:"
+    run_test \
+        "Message Signing - invalid content-digest" \
+        "${failure_code}" \
+        -H "Content-Type: application/json" \
+        -H "approov-token: ${TOKEN_VAL}" \
+        -H "Signature: ${SIG_VAL}" \
+        -H "Signature-Input: ${SIGNATURE_INPUT}" \
+        -H "Content-Digest: ${INVALID_CONTENT_DIGEST}" \
+        -d "${CONTENT}" \
+        "${BASE_URL}/message-signing"
+
+    #missig content digest
+    run_test \
+        "Message Signing - missing content-digest" \
+        "${failure_code}" \
+        -H "Content-Type: application/json" \
+        -H "approov-token: ${TOKEN_VAL}" \
+        -H "Signature: ${SIG_VAL}" \
+        -H "Signature-Input: ${SIGNATURE_INPUT}" \
+        -d "${CONTENT}" \
         "${BASE_URL}/message-signing"
 
 	echo
