@@ -374,7 +374,47 @@ main() {
 		-H "approov-token: $(<"${TOKDIR}/approov_token_bind_auth_si_invalid")" \
 		"${BASE_URL}/token-double-binding"
 
-    # 4 Message Signing
+    # 4 Content Digest
+
+        # correct content-digest
+        local CONTENT='{"key": "value", "id": 123}'
+        local RAW_CONTENT_DIGEST
+        RAW_CONTENT_DIGEST="$(printf '%s' "${CONTENT}" | openssl dgst -sha256 -binary | openssl base64 -A)"
+        local CONTENT_DIGEST="sha-256=:${RAW_CONTENT_DIGEST}:"
+
+        # correct content digest
+        run_test \
+            "Content Digest - correct" \
+            "${success_code}" \
+            -H "Content-Type: application/json" \
+            -H "approov-token: $(<"${TOKDIR}/approov_token_valid")" \
+            -H "Content-Digest: ${CONTENT_DIGEST}" \
+            -d "${CONTENT}" \
+            "${BASE_URL}/content-digest"
+
+
+        # invalid content digest
+        local INVALID_CONTENT_DIGEST="sha-256=:invalidcontentdigestvalue:"
+        run_test \
+            "Content Digest - invalid content-digest" \
+            "${failure_code}" \
+            -H "Content-Type: application/json" \
+            -H "approov-token: $(<"${TOKDIR}/approov_token_valid")" \
+            -H "Content-Digest: ${INVALID_CONTENT_DIGEST}" \
+            -d "${CONTENT}" \
+            "${BASE_URL}/content-digest"
+
+        #missig content digest
+        run_test \
+            "Content Digest - missing content-digest" \
+            "${failure_code}" \
+            -H "Content-Type: application/json" \
+            -H "approov-token: $(<"${TOKDIR}/approov_token_valid")" \
+            -d "${CONTENT}" \
+            "${BASE_URL}/content-digest"
+
+
+    # 5 Message Signing
     # Generate Key Pair
     openssl ecparam -name prime256v1 -genkey -noout -out "${TOKDIR}/private_key.pem"
     openssl ec -in "${TOKDIR}/private_key.pem" -pubout -out "${TOKDIR}/public_key.pem"
@@ -668,68 +708,6 @@ main() {
         -H "approov-token: ${TOKEN_VAL}" \
         -H "Signature: ${SIG_VAL}" \
         -H "Signature-Input: ${SIGNATURE_INPUT}" \
-        "${BASE_URL}/message-signing"
-
-
-
-
-    # correct content-digest
-    local CONTENT='{"key": "value", "id": 123}'
-    local RAW_CONTENT_DIGEST
-    RAW_CONTENT_DIGEST="$(printf '%s' "${CONTENT}" | openssl dgst -sha256 -binary | openssl base64 -A)"
-    local CONTENT_DIGEST="sha-256=:${RAW_CONTENT_DIGEST}:"
-
-    local SIG_PARAMS='("@method" "approov-token" "content-digest");alg="ecdsa-p256-sha256";created='"${CREATED}"';expires='"${EXPIRES}"
-    SIG_BASE="\"@method\": POST
-\"approov-token\": ${TOKEN_VAL}
-\"content-digest\": ${CONTENT_DIGEST}
-\"@signature-params\": ${SIG_PARAMS}"
-
-    RAW_SIG="$(printf '%s' "${SIG_BASE}" \
-        | openssl dgst -sha256 -sign "${TOKDIR}/private_key.pem" \
-        | openssl asn1parse -inform DER \
-        | awk -F: '/INTEGER/ { h = $NF; while (length(h) < 64) h = "0" h; printf "%s", substr(h, length(h) - 63) }' \
-        | xxd -r -p \
-        | openssl base64 -A)"
-
-    local SIGNATURE_INPUT="install=${SIG_PARAMS}"
-    local SIG_VAL="install=:${RAW_SIG}:"
-
-    # correct content digest
-    run_test \
-        "Message Signing - content-digest" \
-        "${success_code}" \
-        -H "Content-Type: application/json" \
-        -H "approov-token: ${TOKEN_VAL}" \
-        -H "Signature: ${SIG_VAL}" \
-        -H "Signature-Input: ${SIGNATURE_INPUT}" \
-        -H "Content-Digest: ${CONTENT_DIGEST}" \
-        -d "${CONTENT}" \
-        "${BASE_URL}/message-signing"
-
-
-    # invalid content digest
-    local INVALID_CONTENT_DIGEST="sha-256=:invalidcontentdigestvalue:"
-    run_test \
-        "Message Signing - invalid content-digest" \
-        "${failure_code}" \
-        -H "Content-Type: application/json" \
-        -H "approov-token: ${TOKEN_VAL}" \
-        -H "Signature: ${SIG_VAL}" \
-        -H "Signature-Input: ${SIGNATURE_INPUT}" \
-        -H "Content-Digest: ${INVALID_CONTENT_DIGEST}" \
-        -d "${CONTENT}" \
-        "${BASE_URL}/message-signing"
-
-    #missig content digest
-    run_test \
-        "Message Signing - missing content-digest" \
-        "${failure_code}" \
-        -H "Content-Type: application/json" \
-        -H "approov-token: ${TOKEN_VAL}" \
-        -H "Signature: ${SIG_VAL}" \
-        -H "Signature-Input: ${SIGNATURE_INPUT}" \
-        -d "${CONTENT}" \
         "${BASE_URL}/message-signing"
 
 	echo

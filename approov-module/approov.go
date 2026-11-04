@@ -65,6 +65,7 @@ type EndpointPolicy struct {
 	BindingHeaders []string // Empty slice if binding is not required, most be lower case, e.g. "authorization"
 	RequireSigning bool     // True if message signing is mandatory
 	SigningLabel   string   // The label to look for in the Signature-Input header, "install" by default, most e lower case
+	ContentDigest  bool     // True if content digest is required
 }
 
 // SecurityManager holds the compiled routes and the fallback default
@@ -156,6 +157,16 @@ func Middleware(base64Secret string, sm *SecurityManager) func(http.Handler) htt
 			if policy.RequireSigning {
 				a, err := VerifyMessageSigning(claims, r, policy.SigningLabel)
 				if !a {
+					w.WriteHeader(http.StatusUnauthorized)
+					if OutputError {
+						fmt.Printf("Approov token verification failed: %v\n", err)
+					}
+					return
+				}
+			}
+			if policy.ContentDigest {
+				ok, err := ContentDigestMatch(r)
+				if !ok {
 					w.WriteHeader(http.StatusUnauthorized)
 					if OutputError {
 						fmt.Printf("Approov token verification failed: %v\n", err)
@@ -316,7 +327,7 @@ func extractSingleHeaderValue(headers http.Header, name string) (string, error) 
 // initialise the approov secret from the config file
 func Init() string {
 	data, err := loadEnvFile("approov-config.json")
-
+	fmt.Println("Approov secret: ", data)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			panic("approov-config.json file not found; relying on environment variables")
@@ -343,6 +354,7 @@ func loadEnvFile(path string) (string, error) {
 	if err := json.Unmarshal(data, &config); err != nil {
 		return "", fmt.Errorf("failed to parse config file: %w", err)
 	}
+	fmt.Println("config file: ", config.DefaultPassJWKS.Keys)
 	return config.DefaultPassJWKS.Keys[0].K, nil
 
 }
@@ -691,13 +703,15 @@ func verifyHandler(r *http.Request, label string) (*ResolvedSignature, error) {
 
 func ContentDigestMatch(r *http.Request) (bool, error) {
 	content_digest_request := r.Header.Get("Content-Digest")
-	if content_digest_request == "" {
-		return true, nil
-	}
 	bodyBytes, err := io.ReadAll(r.Body)
 	if err != nil {
 		return false, fmt.Errorf("failed to read request body: %w", err)
 	}
+
+	if len(bodyBytes) == 0 || content_digest_request == "" {
+		return false, fmt.Errorf("request body is empty or content-digest header is missing")
+	}
+
 	// Restore the io.ReadCloser to its original state
 	r.Body = io.NopCloser(bytes.NewBuffer(bodyBytes))
 	// calculate the sha256 hash of the content body
@@ -729,10 +743,10 @@ func VerifyMessageSigning(claims map[string]any, r *http.Request, label string) 
 		return false, fmt.Errorf("failed to find signatures header: %w", err)
 	}
 	// Verify content digest
-	ok, err = ContentDigestMatch(r)
-	if !ok {
-		return false, fmt.Errorf("content-digest header: %w", err)
-	}
+	// ok, err = ContentDigestMatch(r)
+	// if !ok {
+	// 	return false, fmt.Errorf("content-digest header: %w", err)
+	// }
 	//Verify the time stamp of the signature
 	if sig.Metadata.TimeExpired < int(time.Now().Unix()) || sig.Metadata.TimeCreated > int(time.Now().Unix()) {
 		return false, fmt.Errorf("signature is expired or create in the future")

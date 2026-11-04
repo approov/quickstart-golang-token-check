@@ -53,28 +53,33 @@ func approovTokenDoubleBindingHandler(response http.ResponseWriter, request *htt
 
 func messageSigningHandler(response http.ResponseWriter, request *http.Request) {
 	log.Println("Message signing")
-	if request.ContentLength > 0 {
-		log.Println("content: ", request.Body)
-	}
+	response.WriteHeader(http.StatusOK)
+}
+
+func contentDigestHandler(response http.ResponseWriter, request *http.Request) {
+	log.Println("Content digest")
 	response.WriteHeader(http.StatusOK)
 }
 
 func startServer() {
 	httpPort, exists := os.LookupEnv("HTTP_PORT")
-	secret := approov.Init()
-
+	if !exists {
+		httpPort = "8088"
+	}
+	secret, exists := os.LookupEnv("BASE64SECRET")
+	if !exists {
+		log.Fatal("BASE64SECRET environment variable is not set")
+	}
 	policy, _ := approov.NewPolicyManager(approov.EndpointPolicy{}, true)
 	policy.AddRoute("GET", "/unprotected", approov.EndpointPolicy{Public: true})
 	policy.AddRoute("GET", "/approov-state", approov.EndpointPolicy{Public: true})
 	policy.AddRoute("GET", "/token-binding", approov.EndpointPolicy{BindingHeaders: []string{"Authorization"}})
 	policy.AddRoute("GET", "/token-double-binding", approov.EndpointPolicy{BindingHeaders: []string{"Authorization", "SessionId"}})
 	policy.AddRoute("*", "/message-signing", approov.EndpointPolicy{RequireSigning: true})
+	policy.AddRoute("POST", "/content-digest", approov.EndpointPolicy{ContentDigest: true})
 
 	// output errors
 	approov.EnableOutputError()
-	if !exists {
-		httpPort = "8088"
-	}
 
 	log.Println("Server listening on http://localhost:" + httpPort)
 
@@ -102,6 +107,7 @@ func main() {
 	http.HandleFunc("/token-binding", approovTokenBindingHandler)
 	http.HandleFunc("/token-double-binding", approovTokenDoubleBindingHandler)
 	http.HandleFunc("/message-signing", messageSigningHandler)
+	http.HandleFunc("/content-digest", contentDigestHandler)
 
 	startServer()
 
