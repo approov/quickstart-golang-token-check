@@ -304,7 +304,6 @@ Cache-Control: no-cache
 - The client sends the following:
     - `Approov-Token`
     - `Content-Digest`
-    - `Message Signing` (`Signature` and `Signature-input`)
     - `Content`
 
 The server hashes the request body and compares it with the `Content-Digest` header. The digest can also be included in the `Signature`.
@@ -318,34 +317,12 @@ RAW_CONTENT_DIGEST="$(printf '%s' "${CONTENT}" | openssl dgst -sha256 -binary | 
 CONTENT_DIGEST="sha-256=:${RAW_CONTENT_DIGEST}:"
 ```
 
-*You have to change the method from GET to POST and add `Content-Digest` in your signature base:*
-
-```bash
-SIG_PARAMS='("@method" "approov-token" "content-digest");alg="ecdsa-p256-sha256";created="1744292750";expires="1999999999"'
-SIG_BASE="\"@method\": POST
-\"approov-token\": ${TOKEN}
-\"content-digest\": ${CONTENT_DIGEST}
-\"@signature-params\": ${SIG_PARAMS}"
-```
-*Then sign the signature*
-
-```bash
-SIG=$(printf '%s' "$SIG_BASE" \
-  | openssl dgst -sha256 -sign private_key.pem \
-  | openssl asn1parse -inform DER \
-  | awk -F: '/INTEGER/ { h=$NF; while (length(h)<64) h="0" h; printf "%s", substr(h, length(h)-63) }' \
-  | xxd -r -p \
-  | openssl base64 -A)
-```
-
-*Send the request with the token, signature, signature input, content digest and the content.*
+*Send the request with the token, content digest and the content.*
 
 ```bash
 curl -iX POST http://localhost:8088/message-signing \
      -H "Content-Type: application/json" \
      -H "Approov-Token: ${TOKEN}" \
-     -H "Signature: install=:${SIG}:" \
-     -H "Signature-Input: install=${SIG_PARAMS}" \
      -H "Content-Digest: ${CONTENT_DIGEST}" \
      -d "${CONTENT}"
 ```
