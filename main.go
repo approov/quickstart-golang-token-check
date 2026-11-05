@@ -16,13 +16,6 @@ type SuccessResponse struct {
 	Message string `json:"message"`
 }
 
-func helloHandler(response http.ResponseWriter, request *http.Request) {
-	log.Println("hellow server")
-	response.Header().Set("Content-Type", "application/json")
-	response.WriteHeader(http.StatusOK)
-	json.NewEncoder(response).Encode(SuccessResponse{Message: "Hello, World!"})
-}
-
 func unprotectedHandler(response http.ResponseWriter, request *http.Request) {
 	log.Println("Unprotected server")
 	response.WriteHeader(http.StatusOK)

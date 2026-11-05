@@ -41,6 +41,14 @@ type JWKS struct {
 	Keys []secret `json:"keys"`
 }
 
+type UniversalRequest struct {
+	Method    string
+	Path      string
+	TargetUri string
+	Headers   map[string][]string
+	Body      []byte
+}
+
 // signature struct to hold the signature and its metadata
 type ResolvedSignature struct {
 	// signature
@@ -112,6 +120,34 @@ var WriteError bool = false
 // 	}
 // }
 
+func TransformRequest(r *http.Request) *UniversalRequest {
+	// Read the request body
+	bodyBytes, err := io.ReadAll(r.Body)
+	r.Body = io.NopCloser(bytes.NewBuffer(bodyBytes))
+	if err != nil {
+		bodyBytes = []byte{} // If reading fails, set bodyBytes to an empty slice
+		fmt.Printf("Failed to read request body: %v\n", err)
+	}
+	// Restore the io.ReadCloser to its original state
+	r.Body = io.NopCloser(bytes.NewBuffer(bodyBytes))
+	headers_transform := make(map[string][]string)
+	for key, values := range r.Header {
+		lowerKey := strings.ToLower(key)
+		headers_transform[lowerKey] = values
+	}
+	targetUri := resolveTargetURI(r)
+	// Create a UniversalRequest struct
+	universalReq := &UniversalRequest{
+		Method:    r.Method,
+		Body:      bodyBytes,
+		Headers:   headers_transform,
+		TargetUri: targetUri,
+		Path:      r.URL.Path,
+	}
+
+	return universalReq
+}
+
 // initialise the middleware
 func Middleware(base64Secret string, sm *SecurityManager) func(http.Handler) http.Handler {
 	// decode the base64 secret
@@ -127,7 +163,7 @@ func Middleware(base64Secret string, sm *SecurityManager) func(http.Handler) htt
 				next.ServeHTTP(w, r)
 				return
 			}
-
+			norm_r := TransformRequest(r)
 			tokenStr := r.Header.Get("Approov-Token")
 			// check if token valid
 			claims, err := verifyApproovToken(tokenStr, secret, time.Now().UTC())
@@ -145,17 +181,17 @@ func Middleware(base64Secret string, sm *SecurityManager) func(http.Handler) htt
 			}
 			//check token-binding
 			if len(policy.BindingHeaders) > 0 {
-				if ok, err := VerifyBinding(claims, r, policy.BindingHeaders); !ok {
+				if ok, err := VerifyBinding(claims, norm_r, policy.BindingHeaders); !ok {
 					w.WriteHeader(http.StatusUnauthorized)
 					if OutputError {
 						fmt.Printf("Approov token verification failed: %v\n", err)
-						return
 					}
+					return
 				}
 			}
 			// check the message signing
 			if policy.RequireSigning {
-				a, err := VerifyMessageSigning(claims, r, policy.SigningLabel)
+				a, err := VerifyMessageSigning(claims, norm_r, policy.SigningLabel)
 				if !a {
 					w.WriteHeader(http.StatusUnauthorized)
 					if OutputError {
@@ -164,8 +200,9 @@ func Middleware(base64Secret string, sm *SecurityManager) func(http.Handler) htt
 					return
 				}
 			}
+
 			if policy.ContentDigest {
-				ok, err := ContentDigestMatch(r)
+				ok, err := ContentDigestMatch(norm_r)
 				if !ok {
 					w.WriteHeader(http.StatusUnauthorized)
 					if OutputError {
@@ -181,7 +218,7 @@ func Middleware(base64Secret string, sm *SecurityManager) func(http.Handler) htt
 }
 
 // binding check
-func VerifyBinding(claims map[string]any, r *http.Request, bindingHeader []string) (bool, error) {
+func VerifyBinding(claims map[string]any, r *UniversalRequest, bindingHeader []string) (bool, error) {
 	// get the binding value from the request headers
 	bindingValue, err := bindingValueForRequest(r, bindingHeader)
 	if err != nil {
@@ -299,10 +336,10 @@ func hashBase64Std(value string) string {
 }
 
 // extract the binding value from the request headers
-func bindingValueForRequest(r *http.Request, bindingHeader []string) (string, error) {
+func bindingValueForRequest(r *UniversalRequest, bindingHeader []string) (string, error) {
 	var builder strings.Builder
 	for _, headerName := range bindingHeader {
-		value, err := extractSingleHeaderValue(r.Header, headerName)
+		value, err := extractSingleHeaderValue(r, headerName)
 		if err != nil {
 			return "", err
 		}
@@ -312,8 +349,9 @@ func bindingValueForRequest(r *http.Request, bindingHeader []string) (string, er
 }
 
 // extract a single header value from the request headers
-func extractSingleHeaderValue(headers http.Header, name string) (string, error) {
-	values := headers.Values(name)
+func extractSingleHeaderValue(r *UniversalRequest, name string) (string, error) {
+
+	values := r.Headers[strings.ToLower(name)]
 	if len(values) != 1 {
 		return "", fmt.Errorf("header %s is missing, empty, or repeated", name)
 	}
@@ -487,6 +525,7 @@ func Base64URLToBase64(urlStr string) (string, error) {
 }
 
 // parse the ecdsa public key from base64
+
 func ParseECDSAPublicKey(base64Key string) (*ecdsa.PublicKey, error) {
 	// decode the base64 key
 	derBytes, err := base64.StdEncoding.DecodeString(base64Key)
@@ -508,6 +547,7 @@ func ParseECDSAPublicKey(base64Key string) (*ecdsa.PublicKey, error) {
 }
 
 // parse the signature and signature input headers into a map
+
 func parseDictionary(headerLines []string) map[string]string {
 	result := make(map[string]string)
 	// parse each line of the header
@@ -531,7 +571,7 @@ func parseDictionary(headerLines []string) map[string]string {
 	return result
 }
 
-// creates a proper target-uri request link
+// // creates a proper target-uri request link
 func resolveTargetURI(req *http.Request) string {
 	if req.URL.IsAbs() {
 		return req.URL.String()
@@ -545,7 +585,7 @@ func resolveTargetURI(req *http.Request) string {
 }
 
 // build the signature recept
-func BuildSignatureRecept(r *http.Request, rawInputSig string) (string, error) {
+func BuildSignatureRecept(r *UniversalRequest, rawInputSig string) (string, error) {
 	// extract the inner list of components
 	innerListRegex := regexp.MustCompile(`\((.*?)\)`)
 	componentRegex := regexp.MustCompile(`"([^"]+)"`)
@@ -564,13 +604,13 @@ func BuildSignatureRecept(r *http.Request, rawInputSig string) (string, error) {
 		case "@method":
 			value = r.Method
 		case "@target-uri":
-			value = resolveTargetURI(r)
+			value = r.TargetUri
 		default:
-			value = r.Header.Get(comp)
-			if value == "" {
+			vals := r.Headers[compLower]
+			if vals == nil || len(vals) == 0 {
 				return "", fmt.Errorf("header %q not found in request", comp)
 			}
-			value = strings.TrimSpace(value)
+			value = strings.TrimSpace(vals[0])
 		}
 		lines = append(lines, fmt.Sprintf(`"%s": %s`, comp, value))
 	}
@@ -604,10 +644,10 @@ func splitHeaderEntries(s string) []string {
 }
 
 // find signatures, and return ready to verify siganture input and signature bytes
-func FindSignature(r *http.Request, targetLabelPrefix string) (*ResolvedSignature, error) {
+func FindSignature(r *UniversalRequest, targetLabelPrefix string) (*ResolvedSignature, error) {
 	// fetch signature and signature input
-	sigInputs := parseDictionary(r.Header.Values("Signature-Input"))
-	sigs := parseDictionary(r.Header.Values("Signature"))
+	sigInputs := parseDictionary(r.Headers["signature-input"])
+	sigs := parseDictionary(r.Headers["signature"])
 
 	if len(sigInputs) == 0 || len(sigs) == 0 {
 		return nil, fmt.Errorf("missing Signature or Signature-Input headers")
@@ -633,7 +673,7 @@ func FindSignature(r *http.Request, targetLabelPrefix string) (*ResolvedSignatur
 				return nil, fmt.Errorf("failed to build signature base for %q: %w", label, err)
 			}
 			// parse the metadata
-			metadata, err := GetMetadata(r, inputVal)
+			metadata, err := GetMetadata(inputVal)
 			if err != nil {
 				return nil, fmt.Errorf("failed to parse metadata for %q: %w", label, err)
 			}
@@ -652,7 +692,7 @@ func FindSignature(r *http.Request, targetLabelPrefix string) (*ResolvedSignatur
 }
 
 // get metadata from the signature input
-func GetMetadata(r *http.Request, inputdata string) (Metadata, error) {
+func GetMetadata(inputdata string) (Metadata, error) {
 	clean := strings.Trim(inputdata, "; ")
 	if clean == "" {
 		return Metadata{}, fmt.Errorf("metadata is missing")
@@ -692,7 +732,7 @@ func GetMetadata(r *http.Request, inputdata string) (Metadata, error) {
 }
 
 // get signatures
-func verifyHandler(r *http.Request, label string) (*ResolvedSignature, error) {
+func verifyHandler(r *UniversalRequest, label string) (*ResolvedSignature, error) {
 	// Look for a label matching "install" or your specific key
 	sig, err := FindSignature(r, label)
 	if err != nil {
@@ -701,32 +741,31 @@ func verifyHandler(r *http.Request, label string) (*ResolvedSignature, error) {
 	return sig, nil
 }
 
-func ContentDigestMatch(r *http.Request) (bool, error) {
-	content_digest_request := r.Header.Get("Content-Digest")
-	bodyBytes, err := io.ReadAll(r.Body)
-	if err != nil {
-		return false, fmt.Errorf("failed to read request body: %w", err)
+func ContentDigestMatch(r *UniversalRequest) (bool, error) {
+	contentDigestHeaders, ok := r.Headers["content-digest"]
+	if !ok || len(contentDigestHeaders) == 0 || strings.TrimSpace(contentDigestHeaders[0]) == "" {
+		return false, fmt.Errorf("content-digest header is missing or empty")
 	}
 
-	if len(bodyBytes) == 0 || content_digest_request == "" {
-		return false, fmt.Errorf("request body is empty or content-digest header is missing")
+	bodyBytes := r.Body
+	if len(bodyBytes) == 0 {
+		return false, fmt.Errorf("request body is empty")
 	}
 
-	// Restore the io.ReadCloser to its original state
-	r.Body = io.NopCloser(bytes.NewBuffer(bodyBytes))
-	// calculate the sha256 hash of the content body
+	// Calculate the sha256 hash of the request body
 	hash := sha256.Sum256(bodyBytes)
-	// encode the hash to base64
 	hashB64 := base64.StdEncoding.EncodeToString(hash[:])
-	// compare the hash with the content-digest header
-	content_digest_build := "sha-256=:" + hashB64 + ":"
-	if content_digest_request != content_digest_build {
-		return false, fmt.Errorf("does not match the content body")
+
+	// RFC 9530 / draft standard format: sha-256=:<base64-hash>:
+	expectedDigest := "sha-256=:" + hashB64 + ":"
+	if strings.TrimSpace(contentDigestHeaders[0]) != expectedDigest {
+		return false, fmt.Errorf("content-digest does not match the request body")
 	}
+
 	return true, nil
 }
 
-func VerifyMessageSigning(claims map[string]any, r *http.Request, label string) (bool, error) {
+func VerifyMessageSigning(claims map[string]any, r *UniversalRequest, label string) (bool, error) {
 	// is public key in the approov token
 	ipkB64, ok := claims["ipk"].(string)
 	if !ok {
