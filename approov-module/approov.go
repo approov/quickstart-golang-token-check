@@ -18,7 +18,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	// "github.com/gin-gonic/gin"
+
+	"github.com/gin-gonic/gin"
 )
 
 // what i need to extract from the config file
@@ -90,35 +91,102 @@ type Route struct {
 var WriteError bool = false
 
 // initialise the middleware only fog GIN
-// func MiddlewareGIN(base64Secret string) gin.HandlerFunc {
-// 	secret, err := base64.StdEncoding.DecodeString(base64Secret)
-// 	if err != nil {
-// 		fmt.Errorf("invalid approov secret base64 string: %v", err)
-// 	}
-//
-// 	return func(c *gin.Context) {
-// 		tokenStr := c.GetHeader("Approov-Token")
-// 		claims, err := verifyApproovToken(tokenStr, secret, time.Now().UTC())
-// 		if err != nil {
-// 			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": err.Error()})
-// 			return
-// 		}
-// 		if len(BindingHeader) > 0 {
-//
-// 			bindingValue, err := bindingValueForRequest(c.Request)
-// 			if err != nil {
-// 				c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": err.Error()})
-// 				return
-// 			}
-// 			if err := verifyApproovTokenBinding(claims, bindingValue); err != nil {
-// 				c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": err.Error()})
-// 				return
-// 			}
-// 		}
-//
-// 		c.Next()
-// 	}
-// }
+// initialise the middleware only fog GIN
+func MiddlewareGIN(base64Secret string, sm *SecurityManager) gin.HandlerFunc {
+	secret, err := base64.StdEncoding.DecodeString(base64Secret)
+	if err != nil {
+		fmt.Errorf("invalid approov secret base64 string: %v", err)
+	}
+
+	return func(c *gin.Context) {
+		policy := sm.GetPolicy(c.Request.Method, c.Request.URL.Path)
+		norm_r := TransformRequestGIN(c)
+		fmt.Println("norm_request: ", norm_r)
+		fmt.Println("method: ", norm_r.Method, "\npath: ", norm_r.Path)
+		fmt.Println("target uri: ", norm_r.TargetUri)
+		fmt.Println("headers: ", norm_r.Headers)
+
+		if policy.Public {
+			c.Next()
+			return
+		}
+		tokenStr := c.GetHeader("Approov-Token")
+		claims, err := verifyApproovToken(tokenStr, secret, time.Now().UTC())
+		if err != nil {
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": err.Error()})
+			return
+		}
+		if len(policy.BindingHeaders) > 0 {
+			if ok, err := VerifyBinding(claims, norm_r, policy.BindingHeaders); !ok {
+				c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": err.Error()})
+				if OutputError {
+					fmt.Printf("Approov token verification failed: %v\n", err)
+				}
+				return
+			}
+		}
+		if policy.RequireSigning {
+			a, err := VerifyMessageSigning(claims, norm_r, policy.SigningLabel)
+			if !a {
+				c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": err.Error()})
+				if OutputError {
+					fmt.Printf("Approov token verification failed: %v\n", err)
+				}
+				return
+			}
+		}
+		if policy.ContentDigest {
+			ok, err := ContentDigestMatch(norm_r)
+			if !ok {
+				c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": err.Error()})
+				if OutputError {
+					fmt.Printf("Approov token verification failed: %v\n", err)
+				}
+				return
+			}
+		}
+
+		c.Next()
+	}
+}
+
+func TransformRequestGIN(r *gin.Context) *UniversalRequest {
+	// Read the request body
+	bodyBytes, err := io.ReadAll(r.Request.Body)
+	r.Request.Body = io.NopCloser(bytes.NewBuffer(bodyBytes))
+	if err != nil {
+		bodyBytes = []byte{} // If reading fails, set bodyBytes to an empty slice
+		fmt.Printf("Failed to read request body: %v\n", err)
+	}
+	headers_transform := make(map[string][]string)
+	for key, values := range r.Request.Header {
+		lowerKey := strings.ToLower(key)
+		headers_transform[lowerKey] = values
+	}
+	targetUri := resolveTargetURI_GIN(r)
+	// Create a UniversalRequest struct
+	universalReq := &UniversalRequest{
+		Method:    r.Request.Method,
+		Body:      bodyBytes,
+		Headers:   headers_transform,
+		TargetUri: targetUri,
+		Path:      r.Request.URL.Path,
+	}
+	return universalReq
+}
+
+func resolveTargetURI_GIN(req *gin.Context) string {
+	if req.Request.URL.IsAbs() {
+		url, _ := req.Request.URL.Parse(req.Request.URL.String())
+		return url.String()
+	}
+
+	scheme := "http"
+	if req.Request.TLS != nil || req.Request.Header.Get("X-Forwarded-Proto") == "https" {
+		scheme = "https"
+	}
+	return fmt.Sprintf("%s://%s%s", scheme, req.Request.Host, req.Request.URL.RequestURI())
+}
 
 func TransformRequest(r *http.Request) *UniversalRequest {
 	// Read the request body
@@ -151,7 +219,10 @@ func TransformRequest(r *http.Request) *UniversalRequest {
 // initialise the middleware
 func Middleware(base64Secret string, sm *SecurityManager) func(http.Handler) http.Handler {
 	// decode the base64 secret
-	secret, _ := base64.StdEncoding.DecodeString(base64Secret)
+	secret, err := base64.StdEncoding.DecodeString(base64Secret)
+	if err != nil {
+		fmt.Errorf("invalid approov secret base64 string: %v", err)
+	}
 	// middleware
 	return func(next http.Handler) http.Handler {
 		// return a handler function that verifies the Approov token
