@@ -8,26 +8,6 @@ This project provides a server-side example of Approov token verification for a 
  - `/token-double-binding` - requires a valid Approov token which is bound to two header values.
  - `/message-signing` - requires a valid Approov token with install public key, `Signature` and a `Signature-input`  
 
-In this example, Approov token check is implemented in `ApproovApplication.extension`. The responsibilities break down as follows:
-
-1. **JWT Approov Token validation (signature + expiry)** is implemented in [short but accurate name where in code](https://github.com/approov/ApproovApplication.ex#L-L)
-It verifies the HS256 signature and rejects tokens that are missing or past `exp`.
-
-2. **Token binding (pay + hash)** is handled by [short but accurate name where in code](https://github.com/approov/main.go#L351-L403)
-It computes `base64url(sha256(binding_value))` and compares it to `pay` claim with a "name".
-
-3. **Middleware enforcement** is done by [short but accurate name where in code](https://github.com/approov/ApproovApplication.ex#L-L)
-Requests without valid token/binding are rejected with 401.
-
-4. **Binding value selection (what gets hashed)** is in [short but accurate name where in code](https://github.com/approov/ApproovApplication.ex#L-L) It uses the headers configured in `ProtectedRoutes` (currently `Authorization` for single binding, or `Authorization` + `SessionId` for double binding).
-
-5. **Protected route requirements** are defined in [short but accurate name where in code](https://github.com/approov/ApproovApplication.ex#L-L)
-
-6. **Protected routes are registered** in [short but accurate name where in code](https://github.com/approov/ApproovApplication.ex#L-L)
-
-7. **Message signing** is implemented in [short but accurate name where in code]()
-8. **Content-Digest** is implemented in [short but accurate name where in code]()
-
 ## Approov Token Verification Flow
 
 1. **Token Request:**  
