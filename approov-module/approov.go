@@ -51,7 +51,7 @@ type JWK struct {
 	Kid string `json:"kid,omitempty"`
 	Alg string `json:"alg,omitempty"`
 	Use string `json:"use,omitempty"`
-	K   string `json:"k,omitempty"`   // for HS256, HS384, HS512 and A256GCMKW
+	K   string `json:"k,omitempty"`   // for HS256, HS384, HS512 and A256GCMKW (no yet)
 	Crv string `json:"crv,omitempty"` // ES256, ES384, ES512
 	X   string `json:"x,omitempty"`   // ES256, ES384, ES512
 	Y   string `json:"y,omitempty"`   // ES256, ES384, ES512
@@ -551,7 +551,7 @@ func verifyApproovToken(reqToken string, config ApproovConfig, now time.Time) (m
 		return nil, fmt.Errorf("unsupported token signing algorithm: %v", alg)
 	}
 	candidates := findKeySet(config, header.KeyID, alg)
-	if candidates == nil || len(candidates) == 0 {
+	if len(candidates) == 0 {
 		return nil, fmt.Errorf("no matching key found for kid: %v and alg: %v", header.KeyID, alg)
 	}
 	var claims map[string]any
