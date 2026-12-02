@@ -20,27 +20,58 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/go-jose/go-jose/v3"
 )
 
 // what i need to extract from the config file
-type Config struct {
-	ArcEncodingSecret string `json:"arcEncodingSecret"`
-	DefaultPassJWKS   JWKS   `json:"defaultPassJWKS"`
+//
+//	type Config struct {
+//		ArcEncodingSecret string `json:"arcEncodingSecret"`
+//		DefaultPassJWKS   JWKS   `json:"defaultPassJWKS"`
+//	}
+//
+// new config file
+type ApproovConfig struct {
+	DefaultPassJWKS JWKS           `json:"defaultPassJWKS"`
+	PassJWKS        JWKS           `json:"passJWKS"`
+	Apis            map[string]API `json:"apis"`
+}
+
+type API struct {
+	Kid string `json:"kid"`
+	// IsPassKeyPresent bool   `json:"isPassKeyPresent"`
+}
+
+type JWKS struct {
+	Keys []JWK `json:"keys"`
+}
+
+type JWK struct {
+	Kty string `json:"kty"`
+	Kid string `json:"kid,omitempty"`
+	Alg string `json:"alg,omitempty"`
+	Use string `json:"use,omitempty"`
+	K   string `json:"k,omitempty"`   // for HS256, HS384, HS512 and A256GCMKW
+	Crv string `json:"crv,omitempty"` // ES256, ES384, ES512
+	X   string `json:"x,omitempty"`   // ES256, ES384, ES512
+	Y   string `json:"y,omitempty"`   // ES256, ES384, ES512
+	N   string `json:"n,omitempty"`   // RS256, RS384, RS512, PS256, PS384, PS512
+	E   string `json:"e,omitempty"`   // RS256, RS384, RS512, PS256, PS384, PS512
 }
 
 // extract the key
-type secret struct {
-	K string `json:"k"`
-}
+// type secret struct {
+// 	K string `json:"k"`
+// }
 
 //
 
 var OutputError bool = false
 
 // extract the key's info
-type JWKS struct {
-	Keys []secret `json:"keys"`
-}
+// type JWKS struct {
+// 	Keys []secret `json:"keys"`
+// }
 
 type UniversalRequest struct {
 	Method    string
@@ -92,11 +123,7 @@ var WriteError bool = false
 
 // initialise the middleware only fog GIN
 // initialise the middleware only fog GIN
-func MiddlewareGIN(base64Secret string, sm *SecurityManager) gin.HandlerFunc {
-	secret, err := base64.StdEncoding.DecodeString(base64Secret)
-	if err != nil {
-		fmt.Errorf("invalid approov secret base64 string: %v", err)
-	}
+func MiddlewareGIN(config ApproovConfig, sm *SecurityManager) gin.HandlerFunc {
 
 	return func(c *gin.Context) {
 		policy := sm.GetPolicy(c.Request.Method, c.Request.URL.Path)
@@ -111,7 +138,7 @@ func MiddlewareGIN(base64Secret string, sm *SecurityManager) gin.HandlerFunc {
 			return
 		}
 		tokenStr := c.GetHeader("Approov-Token")
-		claims, err := verifyApproovToken(tokenStr, secret, time.Now().UTC())
+		claims, err := verifyApproovToken(tokenStr, config, time.Now().UTC())
 		if err != nil {
 			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": err.Error()})
 			return
@@ -217,12 +244,8 @@ func TransformRequest(r *http.Request) *UniversalRequest {
 }
 
 // initialise the middleware
-func Middleware(base64Secret string, sm *SecurityManager) func(http.Handler) http.Handler {
-	// decode the base64 secret
-	secret, err := base64.StdEncoding.DecodeString(base64Secret)
-	if err != nil {
-		fmt.Errorf("invalid approov secret base64 string: %v", err)
-	}
+func Middleware(config ApproovConfig, sm *SecurityManager) func(http.Handler) http.Handler {
+
 	// middleware
 	return func(next http.Handler) http.Handler {
 		// return a handler function that verifies the Approov token
@@ -237,7 +260,7 @@ func Middleware(base64Secret string, sm *SecurityManager) func(http.Handler) htt
 			norm_r := TransformRequest(r)
 			tokenStr := r.Header.Get("Approov-Token")
 			// check if token valid
-			claims, err := verifyApproovToken(tokenStr, secret, time.Now().UTC())
+			claims, err := verifyApproovToken(tokenStr, config, time.Now().UTC())
 
 			if err != nil {
 				// log the error
@@ -434,9 +457,8 @@ func extractSingleHeaderValue(r *UniversalRequest, name string) (string, error) 
 }
 
 // initialise the approov secret from the config file
-func Init() string {
+func Init() ApproovConfig {
 	data, err := loadEnvFile("approov-config.json")
-	fmt.Println("Approov secret: ", data)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			panic("approov-config.json file not found; relying on environment variables")
@@ -444,84 +466,168 @@ func Init() string {
 			panic("Failed to load approov config: " + err.Error())
 		}
 	}
-	// check if the data is base64url encoded and convert it to base64 if it is
-	if isBase64Url(data) {
-		result, _ := Base64URLToBase64(data)
-		return result
-	}
 	return data
 }
 
 // load the approov secret from the config file
-func loadEnvFile(path string) (string, error) {
+func loadEnvFile(path string) (ApproovConfig, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return "", fmt.Errorf("failed to read file: %w", err)
+		return ApproovConfig{}, fmt.Errorf("failed to read file: %w", err)
 	}
 
-	var config Config
+	var config ApproovConfig
 	if err := json.Unmarshal(data, &config); err != nil {
-		return "", fmt.Errorf("failed to parse config file: %w", err)
+		return ApproovConfig{}, fmt.Errorf("failed to parse config file: %w", err)
 	}
-	fmt.Println("config file: ", config.DefaultPassJWKS.Keys)
-	return config.DefaultPassJWKS.Keys[0].K, nil
+	fmt.Println("config file: ", config.Apis["bbc.com"])
+	return config, nil
 
+}
+
+func findKeySet(config ApproovConfig, kid string, alg string) []JWK {
+	fmt.Println("kid: ", kid, "alg: ", alg)
+	var sets [][]JWK
+	if kid != "" {
+		sets = [][]JWK{config.PassJWKS.Keys, config.DefaultPassJWKS.Keys}
+	} else {
+		sets = [][]JWK{config.DefaultPassJWKS.Keys}
+	}
+	var found []JWK
+	for _, keys := range sets {
+		for _, k := range keys {
+			if kid != "" && k.Kid != kid {
+				continue
+			}
+			if k.Alg != alg {
+				continue
+			}
+			found = append(found, k)
+		}
+	}
+	fmt.Println("found keys: ", found)
+	return found
+}
+
+var allowedSigningAlgs = map[string]bool{
+	"HS256": true, "HS384": true, "HS512": true,
+	"RS256": true, "RS384": true, "RS512": true,
+	"PS256": true, "PS384": true, "PS512": true,
+	"ES256": true, "ES384": true, "ES512": true,
+}
+
+func convertJWKToJOSEKey(k JWK) (*jose.JSONWebKey, error) {
+	raw, err := json.Marshal(k)
+	if err != nil {
+		return nil, err
+	}
+	var key jose.JSONWebKey
+	if err := key.UnmarshalJSON(raw); err != nil {
+		return nil, err
+	}
+	return &key, nil
 }
 
 // verify the approov token
-func verifyApproovToken(rawToken string, secret []byte, now time.Time) (map[string]any, error) {
-	token := strings.TrimSpace(rawToken)
+func verifyApproovToken(reqToken string, config ApproovConfig, now time.Time) (map[string]any, error) {
+	fmt.Println("starting token verification!")
+	rawToken := strings.TrimSpace(reqToken)
+
 	// no token
-	if token == "" {
+	if rawToken == "" {
 		return nil, fmt.Errorf("token is missing in the request headers")
 	}
-	// is token 3 parts
-	parts := strings.Split(token, ".")
-	if len(parts) != 3 {
-		return nil, fmt.Errorf("token format must have three segments")
-	}
-	// decode the token
-	headerBytes, err := decodeBase64URL(parts[0])
+	fmt.Println("token: ", rawToken)
+	token, err := jose.ParseSigned(rawToken)
+
 	if err != nil {
-		return nil, fmt.Errorf("failed to decode token header: %w", err)
+		return nil, fmt.Errorf("parse JWT: %w", err)
 	}
-	// parse the token
-	header, err := decodeJSONMap(headerBytes)
-	if err != nil {
-		return nil, fmt.Errorf("failed to parse token header: %w", err)
-	}
-	// does token uses correct algorithm
-	alg, ok := header["alg"].(string)
-	if !ok || alg != "HS256" {
-		return nil, fmt.Errorf("token signing method mismatch")
-	}
-	// decode the token signature
-	signature, err := decodeBase64URL(parts[2])
-	if err != nil {
-		return nil, fmt.Errorf("failed to decode token signature: %w", err)
-	}
-	// calculate expected signature
-	expected := hmacSHA256(secret, parts[0]+"."+parts[1])
-	// compare
-	if !hmac.Equal(signature, expected) {
-		return nil, fmt.Errorf("token signature mismatch")
-	}
-	// load the token payload
-	loadBytes, err := decodeBase64URL(parts[1])
-	if err != nil {
-		return nil, fmt.Errorf("failed to decode token payload: %w", err)
+	if len(token.Signatures) != 1 {
+		return nil, fmt.Errorf("token must have exactly one signature")
 	}
 
-	claims, err := decodeJSONMap(loadBytes)
-	if err != nil {
-		return nil, fmt.Errorf("failed to parse token payload: %w", err)
+	header := token.Signatures[0].Header
+	alg := header.Algorithm
+	if !allowedSigningAlgs[alg] {
+		return nil, fmt.Errorf("unsupported token signing algorithm: %v", alg)
 	}
-	// validate the token expiration
+	candidates := findKeySet(config, header.KeyID, alg)
+	if candidates == nil || len(candidates) == 0 {
+		return nil, fmt.Errorf("no matching key found for kid: %v and alg: %v", header.KeyID, alg)
+	}
+	var claims map[string]any
+	var payload []byte
+	for _, candidate := range candidates {
+		joseKey, err := convertJWKToJOSEKey(candidate)
+
+		if err != nil {
+			return nil, fmt.Errorf("failed to convert JWK to JOSE key: %w", err)
+		}
+		fmt.Println("key", joseKey.Key)
+		payload, err = token.Verify(joseKey)
+		if err == nil {
+			break
+			// return nil, fmt.Errorf("token singnature missmatch")
+		}
+	}
+	if payload == nil {
+		return nil, fmt.Errorf("token singnature missmatch")
+	}
+	dec := json.NewDecoder(bytes.NewReader(payload))
+	dec.UseNumber()
+	if err := dec.Decode(&claims); err != nil {
+		return nil, fmt.Errorf("invalid token claims: %w", err)
+	}
+
 	if err := validateExpiration(claims, now); err != nil {
 		return nil, err
 	}
+
 	return claims, nil
 }
+
+// does token uses correct algorithm
+// alg, ok := header["alg"].(string)
+//	if !ok || alg != "HS256" {
+//		return nil, fmt.Errorf("token signing method mismatch")
+//	}
+//
+// // decode the token signature
+// signature, err := decodeBase64URL(parts[2])
+//
+//	if err != nil {
+//		return nil, fmt.Errorf("failed to decode token signature: %w", err)
+//	}
+//
+// // calculate expected signature
+// expected := hmacSHA256([]byte{}, parts[0]+"."+parts[1])
+// // compare
+//
+//	if !hmac.Equal(signature, expected) {
+//		return nil, fmt.Errorf("token signature mismatch")
+//	}
+//
+// // load the token payload
+// loadBytes, err := decodeBase64URL(parts[1])
+//
+//	if err != nil {
+//		return nil, fmt.Errorf("failed to decode token payload: %w", err)
+//	}
+//
+// claims, err := decodeJSONMap(loadBytes)
+//
+//	if err != nil {
+//		return nil, fmt.Errorf("failed to parse token payload: %w", err)
+//	}
+//
+// // validate the token expiration
+//
+//	if err := validateExpiration(claims, now); err != nil {
+//		return nil, err
+//	}
+//
+// return claims, nil
 
 func decodeBase64URL(value string) ([]byte, error) {
 	trimmed := strings.TrimSpace(value)

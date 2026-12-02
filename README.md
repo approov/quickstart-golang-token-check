@@ -36,22 +36,17 @@ This project provides a server-side example of Approov token verification for a 
 1. ***Approov account*** - If you're new, sign up for an [Approov trial account](https://approov.io/signup).
 2. ***Approov CLI 3.6 initialized*** - Follow the [installation guide](https://ext.approov.io/docs/latest/approov-installation/#initializing-the-approov-cli) and confirm `approov whoami` works.
 3. ***Install curl*** - Ensure the `curl` CLI is available.
-4. ***Configure secret*** - fetch the secret and add it to .env (APPROOV_BASE64URL_SECRET):
-    ```bash
-    approov secret -get base64url
-    ```
+4. You need to add your approov config file into root project
+```bash
+approov secret -getBackendConfig approov-config.json
+```
 
-5. ***Create .env file*** - copy `.env.example` so there is a place to store the secret key. uncommend the framework you want to use (`Flask`, `Django`, `FastAPI`).
-    ```bash
-    cp .env.example .env
-    ```
-
-6. ***Register API domain*** - point Approov at your backend API (default: example.com):
+5. ***Register API domain*** - point Approov at your backend API (default: example.com):
    ```bash
    approov api -add example.com
    ```
 
-7. ***Install Docker and Docker Compose*** - follow the official guide: [Docker docs](https://docs.docker.com/get-started/get-docker/)
+6. ***Install Docker and Docker Compose*** - follow the official guide: [Docker docs](https://docs.docker.com/get-started/get-docker/)
 
 ## Try it yourself using Docker
 

@@ -59,10 +59,8 @@ func startServer() {
 	if !exists {
 		httpPort = "8088"
 	}
-	secret, exists := os.LookupEnv("BASE64SECRET")
-	if !exists {
-		log.Fatal("BASE64SECRET environment variable is not set")
-	}
+	config := approov.Init()
+
 	policy, _ := approov.NewPolicyManager(approov.EndpointPolicy{}, true)
 	policy.AddRoute("GET", "/unprotected", approov.EndpointPolicy{Public: true})
 	policy.AddRoute("GET", "/approov-state", approov.EndpointPolicy{Public: true})
@@ -77,7 +75,7 @@ func startServer() {
 	log.Println("Server listening on http://localhost:" + httpPort)
 
 	// err := http.ListenAndServe(":"+httpPort, http.DefaultServeMux)
-	err := http.ListenAndServe(":"+httpPort, approov.Middleware(secret, policy)(http.DefaultServeMux))
+	err := http.ListenAndServe(":"+httpPort, approov.Middleware(config, policy)(http.DefaultServeMux))
 	if err != nil {
 		log.Fatal("Server Error: " + err.Error())
 	}
