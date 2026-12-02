@@ -122,22 +122,20 @@ type Route struct {
 var WriteError bool = false
 
 // initialise the middleware only fog GIN
-// initialise the middleware only fog GIN
 func MiddlewareGIN(config ApproovConfig, sm *SecurityManager) gin.HandlerFunc {
-
 	return func(c *gin.Context) {
+		//get policy
 		policy := sm.GetPolicy(c.Request.Method, c.Request.URL.Path)
+		// normalize the request into a UniversalRequest
 		norm_r := TransformRequestGIN(c)
-		fmt.Println("norm_request: ", norm_r)
-		fmt.Println("method: ", norm_r.Method, "\npath: ", norm_r.Path)
-		fmt.Println("target uri: ", norm_r.TargetUri)
-		fmt.Println("headers: ", norm_r.Headers)
-
+		// if public skip approov verification
 		if policy.Public {
 			c.Next()
 			return
 		}
+		// get token
 		tokenStr := c.GetHeader("Approov-Token")
+
 		claims, err := verifyApproovToken(tokenStr, config, time.Now().UTC())
 		if err != nil {
 			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": err.Error()})
@@ -177,6 +175,7 @@ func MiddlewareGIN(config ApproovConfig, sm *SecurityManager) gin.HandlerFunc {
 	}
 }
 
+// transform the GIN request into a UniversalRequest
 func TransformRequestGIN(r *gin.Context) *UniversalRequest {
 	// Read the request body
 	bodyBytes, err := io.ReadAll(r.Request.Body)
@@ -215,23 +214,26 @@ func resolveTargetURI_GIN(req *gin.Context) string {
 	return fmt.Sprintf("%s://%s%s", scheme, req.Request.Host, req.Request.URL.RequestURI())
 }
 
+// transfor the http.Request into a UniversalRequest
 func TransformRequest(r *http.Request) *UniversalRequest {
-	// Read the request body
+	// read the request body
 	bodyBytes, err := io.ReadAll(r.Body)
+	// read the body
 	r.Body = io.NopCloser(bytes.NewBuffer(bodyBytes))
 	if err != nil {
 		bodyBytes = []byte{} // If reading fails, set bodyBytes to an empty slice
-		fmt.Printf("Failed to read request body: %v\n", err)
 	}
-	// Restore the io.ReadCloser to its original state
+	// restore the io.ReadCloser to its original state
 	r.Body = io.NopCloser(bytes.NewBuffer(bodyBytes))
 	headers_transform := make(map[string][]string)
+	// transform the headers to lower case
 	for key, values := range r.Header {
 		lowerKey := strings.ToLower(key)
 		headers_transform[lowerKey] = values
 	}
+	// create proper target uri
 	targetUri := resolveTargetURI(r)
-	// Create a UniversalRequest struct
+	// create a UniversalRequest struct
 	universalReq := &UniversalRequest{
 		Method:    r.Method,
 		Body:      bodyBytes,
@@ -257,6 +259,7 @@ func Middleware(config ApproovConfig, sm *SecurityManager) func(http.Handler) ht
 				next.ServeHTTP(w, r)
 				return
 			}
+			// transform the request into a UniversalRequest
 			norm_r := TransformRequest(r)
 			tokenStr := r.Header.Get("Approov-Token")
 			// check if token valid
@@ -294,7 +297,7 @@ func Middleware(config ApproovConfig, sm *SecurityManager) func(http.Handler) ht
 					return
 				}
 			}
-
+			// check the content digest
 			if policy.ContentDigest {
 				ok, err := ContentDigestMatch(norm_r)
 				if !ok {
@@ -480,13 +483,11 @@ func loadEnvFile(path string) (ApproovConfig, error) {
 	if err := json.Unmarshal(data, &config); err != nil {
 		return ApproovConfig{}, fmt.Errorf("failed to parse config file: %w", err)
 	}
-	fmt.Println("config file: ", config.Apis["bbc.com"])
 	return config, nil
 
 }
 
 func findKeySet(config ApproovConfig, kid string, alg string) []JWK {
-	fmt.Println("kid: ", kid, "alg: ", alg)
 	var sets [][]JWK
 	if kid != "" {
 		sets = [][]JWK{config.PassJWKS.Keys, config.DefaultPassJWKS.Keys}
@@ -505,7 +506,6 @@ func findKeySet(config ApproovConfig, kid string, alg string) []JWK {
 			found = append(found, k)
 		}
 	}
-	fmt.Println("found keys: ", found)
 	return found
 }
 
@@ -530,14 +530,12 @@ func convertJWKToJOSEKey(k JWK) (*jose.JSONWebKey, error) {
 
 // verify the approov token
 func verifyApproovToken(reqToken string, config ApproovConfig, now time.Time) (map[string]any, error) {
-	fmt.Println("starting token verification!")
 	rawToken := strings.TrimSpace(reqToken)
 
 	// no token
 	if rawToken == "" {
 		return nil, fmt.Errorf("token is missing in the request headers")
 	}
-	fmt.Println("token: ", rawToken)
 	token, err := jose.ParseSigned(rawToken)
 
 	if err != nil {
@@ -564,7 +562,6 @@ func verifyApproovToken(reqToken string, config ApproovConfig, now time.Time) (m
 		if err != nil {
 			return nil, fmt.Errorf("failed to convert JWK to JOSE key: %w", err)
 		}
-		fmt.Println("key", joseKey.Key)
 		payload, err = token.Verify(joseKey)
 		if err == nil {
 			break
@@ -629,32 +626,32 @@ func verifyApproovToken(reqToken string, config ApproovConfig, now time.Time) (m
 //
 // return claims, nil
 
-func decodeBase64URL(value string) ([]byte, error) {
-	trimmed := strings.TrimSpace(value)
-	if trimmed == "" {
-		return nil, fmt.Errorf("empty base64url value")
-	}
-	if padding := len(trimmed) % 4; padding != 0 {
-		trimmed += strings.Repeat("=", 4-padding)
-	}
-	return base64.URLEncoding.DecodeString(trimmed)
-}
+// func decodeBase64URL(value string) ([]byte, error) {
+// 	trimmed := strings.TrimSpace(value)
+// 	if trimmed == "" {
+// 		return nil, fmt.Errorf("empty base64url value")
+// 	}
+// 	if padding := len(trimmed) % 4; padding != 0 {
+// 		trimmed += strings.Repeat("=", 4-padding)
+// 	}
+// 	return base64.URLEncoding.DecodeString(trimmed)
+// }
 
-func decodeJSONMap(data []byte) (map[string]any, error) {
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.UseNumber()
-	var payload map[string]any
-	if err := decoder.Decode(&payload); err != nil {
-		return nil, err
-	}
-	return payload, nil
-}
-
-func hmacSHA256(secret []byte, message string) []byte {
-	h := hmac.New(sha256.New, secret)
-	_, _ = h.Write([]byte(message))
-	return h.Sum(nil)
-}
+// func decodeJSONMap(data []byte) (map[string]any, error) {
+// 	decoder := json.NewDecoder(bytes.NewReader(data))
+// 	decoder.UseNumber()
+// 	var payload map[string]any
+// 	if err := decoder.Decode(&payload); err != nil {
+// 		return nil, err
+// 	}
+// 	return payload, nil
+// }
+//
+// func hmacSHA256(secret []byte, message string) []byte {
+// 	h := hmac.New(sha256.New, secret)
+// 	_, _ = h.Write([]byte(message))
+// 	return h.Sum(nil)
+// }
 
 func validateExpiration(claims map[string]any, now time.Time) error {
 	expValue, ok := claims["exp"]
@@ -684,22 +681,22 @@ func parseNumericClaim(value any) (int64, error) {
 }
 
 // check is base64secret url
-func isBase64Url(s string) bool {
-	_, err := base64.RawURLEncoding.DecodeString(s)
-	return err == nil
-}
+// func isBase64Url(s string) bool {
+// 	_, err := base64.RawURLEncoding.DecodeString(s)
+// 	return err == nil
+// }
 
 // translate base64url to base64
-func Base64URLToBase64(urlStr string) (string, error) {
-	data, err := base64.RawURLEncoding.DecodeString(urlStr)
-	if err != nil {
-		data, err = base64.URLEncoding.DecodeString(urlStr)
-		if err != nil {
-			return "", err
-		}
-	}
-	return base64.StdEncoding.EncodeToString(data), nil
-}
+// func Base64URLToBase64(urlStr string) (string, error) {
+// 	data, err := base64.RawURLEncoding.DecodeString(urlStr)
+// 	if err != nil {
+// 		data, err = base64.URLEncoding.DecodeString(urlStr)
+// 		if err != nil {
+// 			return "", err
+// 		}
+// 	}
+// 	return base64.StdEncoding.EncodeToString(data), nil
+// }
 
 // parse the ecdsa public key from base64
 
@@ -748,7 +745,7 @@ func parseDictionary(headerLines []string) map[string]string {
 	return result
 }
 
-// // creates a proper target-uri request link
+// creates a proper target-uri request link
 func resolveTargetURI(req *http.Request) string {
 	if req.URL.IsAbs() {
 		return req.URL.String()
