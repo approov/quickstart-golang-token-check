@@ -25,11 +25,12 @@ set -o pipefail
 #######################################
 
 # Constants
+ALG_USED=""
 readonly BASE_URL="${BASE_URL:-http://localhost:8088}"
 readonly TOKDIR="${TOKDIR:-.config}"
 readonly LOGDIR="${TOKDIR}/logs"
-readonly LOGFILE="${LOGDIR}/$(date '+%Y-%m-%d_%H-%M-%S').log"
-
+LOGFILE="${LOGDIR}/${ALG_USED}$(date '+%Y-%m-%d_%H-%M-%S').log"
+readonly CONTAINER_NAME="${CONTAINER_NAME:-approov-quickstart-go-app}"
 # Globals
 # is_approov_disabled:
 #   Boolean flag indicating if Approov checks appear disabled
@@ -179,6 +180,10 @@ print_test_result() {
 # Returns:
 #   0 on success, curl's exit code on failure.
 #######################################
+
+
+
+
 run_test() {
 	# shift after each grab so $1 advances (name -> expected -> rest)
 	local name="$1"; shift
@@ -208,9 +213,44 @@ run_test() {
 	print_test_result "${name}" "${expected}" "${status}" "${resp}"
 }
 
+setup () {
+    while true; do
+      echo "approov-package testing"
+      echo "1. basic test (approov-token, token-binding, token-double-binding, content-digest, message-signing)"
+      echo "2. main algorithms test (HS256, RS256, ES256)"
+      echo "3. all algorithms test (HS256, HS384, HS512, RS256, RS384, RS512, PS256, PS384, PS512, ES256, ES384, ES512)"
+      echo "4. exit"
+
+      read -p "select an option: " option
+      case $option in
+        1)
+          echo "running basic test..."
+          pre_package_test "default"
+          ;;
+        2)
+          echo "running main algorithms test..."
+          pre_package_test "main_algorithms"
+          ;;
+        3)
+          echo "running all algorithms test..."
+          pre_package_test "all_algorithms"
+          ;;
+        4)
+          echo "exiting..."
+          exit 0
+          ;;
+        *)
+          echo "invalid option. please try again."
+          ;;
+      esac
+    done
+
+}
+
 main() {
 	requirement_check "approov"
 	requirement_check "curl"
+	AllowedAlgorhitms=("HS256", "HS384", "HS512", "RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512")
 
 	mkdir -p "${TOKDIR}" "${LOGDIR}"
 
@@ -242,6 +282,92 @@ main() {
 	fi
 	echo
 
+    setup
+	# package_test "default"
+}
+
+pre_package_test() {
+
+    setup_name="$1"
+    echo "TESTING ${setup_name} SETUP"
+    rr="$(approov keyset -list | awk '{print $1}')"
+    count_of_keysets="$(echo "$rr" | head -n 1)"
+    if [[ "$setup_name" == "default" ]]; then
+        ALG_USED=""
+        LOGFILE="${LOGDIR}/${ALG_USED}$(date '+%Y-%m-%d_%H-%M-%S').log"
+        package_test
+    elif [[ "$count_of_keysets" == "10" ]]; then
+        echo "you have reached the limit of keysets. please remove some keysets before running the test."
+        exit 1
+    elif [[ "$setup_name" == "main_algorithms" ]]; then
+        AllowedAlgorhitms=("HS256" "RS384" "ES384")
+        for alg in "${AllowedAlgorhitms[@]}"; do
+        	echo "algorithm: $alg"
+        	ALG_USED="${alg}_"
+            LOGFILE="${LOGDIR}/${ALG_USED}$(date '+%Y-%m-%d_%H-%M-%S').log"
+        	approov keyset -add "$alg"
+        	current="$(approov keyset -list | awk '{print $1}' | tail -n 1)"
+            echo "Added keyset with KID: $current for algorithm: $alg to example.com"
+        	approov api -add example.com -keySetKID "$current"
+
+        	restart_server
+        	package_test
+
+            echo "Removing example.com with KID: $current for algorithm: $alg"
+        	approov api -remove example.com
+            echo "Removing keyset with KID: $current for algorithm: $alg from example.com"
+        	approov keyset -remove -kid "$current"
+        done
+    approov api -add example.com
+    restart_server
+    elif [[ "$setup_name" == "all_algorithms" ]]; then
+        AllowedAlgorhitms=("HS256" "HS384" "HS512" "RS256" "RS384" "RS512" "PS256" "PS384" "PS512" "ES256" "ES384" "ES512")
+        for alg in "${AllowedAlgorhitms[@]}"; do
+        	echo "algorithm: $alg"
+        	ALG_USED="${alg}_"
+            LOGFILE="${LOGDIR}/${ALG_USED}$(date '+%Y-%m-%d_%H-%M-%S').log"
+        	approov keyset -add "$alg"
+        	current="$(approov keyset -list | awk '{print $1}' | tail -n 1)"
+            echo "Added keyset with KID: $current for algorithm: $alg to example.com"
+        	approov api -add example.com -keySetKID "$current"
+
+        	restart_server
+        	package_test
+
+            echo "Removing example.com with KID: $current for algorithm: $alg"
+        	approov api -remove example.com
+            echo "Removing keyset with KID: $current for algorithm: $alg from example.com"
+        	approov keyset -remove -kid "$current"
+        done
+    approov api -add example.com
+    restart_server
+    fi
+}
+
+
+
+restart_server() {
+	approov secret -getBackendConfig approov-config.json
+
+	docker cp approov-config.json "${CONTAINER_NAME}:/app/approov-config.json"
+	docker restart "${CONTAINER_NAME}" >/dev/null
+
+	local elapsed=0
+	until curl -fsS "${BASE_URL}/approov-state" >/dev/null 2>&1; do
+		sleep 1
+		elapsed=$((elapsed + 1))
+		if (( elapsed >= 60 )); then
+			err "Server did not restart within 60s"
+			exit 1
+		fi
+	done
+	echo "Server restarted with new config"
+}
+
+
+
+package_test() {
+    approov secret -getBackendConfig approov-config.json
 	# 0) Unprotected endpoint.
 	run_test \
 		"Unprotected request - no approov protection" \
@@ -714,5 +840,10 @@ main() {
 	echo "Full request and response details are saved in:"
 	echo "  ${LOGFILE}"
 }
+
+
+
+
+
 
 main "$@"
