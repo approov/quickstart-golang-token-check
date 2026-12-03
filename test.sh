@@ -21,7 +21,7 @@ set -o pipefail
 #     Base URL of the API under test. Default: http://localhost:8088
 #   TOKDIR:
 #     Directory where temporary token files are stored. Default: .config
-#     LOGDIR=${TOKDIR}/logs, LOGFILE=${LOGDIR}/<timestamp>.log
+#     LOGDIR=${TOKDIR}/logs, LOGFILE=${ALG_USED}{LOGDIR}/<timestamp>.log
 #######################################
 
 # Constants
@@ -300,7 +300,7 @@ pre_package_test() {
         echo "you have reached the limit of keysets. please remove some keysets before running the test."
         exit 1
     elif [[ "$setup_name" == "main_algorithms" ]]; then
-        AllowedAlgorhitms=("HS256" "RS384" "ES384")
+        AllowedAlgorhitms=("HS256" "RS256" "ES256")
         for alg in "${AllowedAlgorhitms[@]}"; do
         	echo "algorithm: $alg"
         	ALG_USED="${alg}_"

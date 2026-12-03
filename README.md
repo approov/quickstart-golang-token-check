@@ -72,10 +72,17 @@ bash test.sh
 ```
 
 This script:
+- It has a menu with 4 options:
+  - 1. basic test - run all tests (such as approov-token, token-binding, token-double-binding, content-digest, message-signing) with default keyset 
+  - 2. main algorithms test - run all test 3 times with different algorithms (HS256, RS256, ES256)
+  - 3. all algorithms test - run all tests with all available algorithms (HS256, HS384, HS512, RS256, RS384, RS512, PS256, PS384, PS512, ES256, ES384, ES512)
+  - 4. exit - exit from the script
 - Verifies that the `approov` and `curl` commands are installed.
 - Checks Approov status by calling `/approov-state` (enabled vs disabled).
-- Runs endpoint tests against `/unprotected` (no token), `/token-check` (valid/invalid Approov tokens), `/token-binding` (token bound to `Authorization`), `/token-double-binding` (token bound to `Authorization` + `SessionId`) and `/message-signing` (token with public key, `Signature` and `Signature-input`).
-- Logs full request/response details to `.config/logs/<timestamp>.log`.
+- Runs endpoint tests against `/unprotected` (no token), `/token-check` (valid/invalid Approov tokens), `/token-binding` (token bound to `Authorization`), `/token-double-binding` (token bound to `Authorization` + `SessionId`), `content-digest` (POST request with content and content-digest in the header) `/message-signing` (token with public key, `Signature` and `Signature-input`).
+- Logs full request/response details to `.config/logs/<timestamp>.log` or `.config/logs/<algorithms>_<timestamp>.log`.
+- If you choose option 2 or 3, the Approov CLI will ask you to type ` YES ` to confirm keyset changes. For each algorithm the script creates a keyset, attaches it to `example.com`, downloads the new approov-config.json, copies it into the container, restarts the server and runs all tests. Afterwards it removes `example.com` and the keyset. When all algorithms are done, it re-adds `example.com` with the default keyset and restarts the server.
+- Script file works only 
 
 #### *1. Unprotected Endpoint (No Approov)*
 
@@ -285,7 +292,7 @@ The server hashes the request body and compares it with the `Content-Digest` hea
 
 For `Content-Digest` you need to generate a message signing request, you can reuse the existing Approov token.
 
-*You need to hash your content to create `Content-Digest` header:*
+*You need to hash your request body content to create `Content-Digest` header:*
 ```bash
 CONTENT='{"key": "value", "id": 123}'
 RAW_CONTENT_DIGEST="$(printf '%s' "${CONTENT}" | openssl dgst -sha256 -binary | openssl base64 -A)"
@@ -302,6 +309,32 @@ curl -iX POST http://localhost:8088/message-signing \
      -d "${CONTENT}"
 ```
 
+*6. How to change a keyset* 
+To create a new keyset you can use the following command, where `<algorithm_name>` is the algorithm you want to use for the keyset (for example: HS256, HS384, HS512, RS256, RS384, RS512, PS256, PS384, PS512, ES256, ES384, ES512):
+```bash
+approov keyset -add <algorithm_name>
+```
+You can find actual available algorithms by running `approov keyset -help` command.
+
+```bash
+approov api -add example.com -keySetKID <key_set_id>  
+```
+You can find the key set id by running `approov keyset -list` command.
+
+Also, you need to restart a server and download new approov-config.json file.
+```bash 
+approov secret -getBackendConfig approov-config.json  
+```
+
+*if you want to remove keyset*
+Just run the following command:
+```bash
+approov api -add example.com
+approov keyset -remove -kid <key_set_id>
+```
+It will set the default keyset for example.com and remove the keyset with the specified id.
+
+***YOU CAN'T REMOVE KEYSET IF IT ATTACHES TO ANY OF APIs***
 ## Reporting Issues
 
 **Environments where the quickstart was tested:**
