@@ -1,4 +1,4 @@
-# Approov Backend Quickstart - GO  
+# Approov Backend Quickstart - Go  
 
 This project provides a server-side example of Approov token verification for a protected backend API. It exposes a simple API that verifies Approov tokens before granting access to protected endpoints and demonstrates how the endpoints behave under the current Approov configuration:
 
@@ -6,7 +6,8 @@ This project provides a server-side example of Approov token verification for a 
  - `/token-check` - requires a valid Approov token.
  - `/token-binding` - requires a valid Approov token which is bound to a header value.
  - `/token-double-binding` - requires a valid Approov token which is bound to two header values.
- - `/message-signing` - requires a valid Approov token with install public key, `Signature` and a `Signature-input`  
+ - `/content-digest` - requires a valid Approov token, a `Content-Digest` header and a request body.
+ - `/message-signing` - requires a valid Approov token with an install public key, a `Signature` and a `Signature-Input`.
 
 ## Approov Token Verification Flow
 
@@ -28,7 +29,7 @@ This project provides a server-side example of Approov token verification for a 
    The protected API then computes the same hash from the incoming request and verifies that it matches the `pay` claim, preventing token reuse or replay attacks. For local testing, you can also generate example tokens with a binding using the Approov CLI.
 
 5. **Request Decision:**   
-      If all checks pass → the request is trusted and processed `200 OK`.   
+      If all checks pass → the request is trusted and processed (`200 OK`).   
       If validation fails → the server responds with `401 Unauthorized`.
 
 ## Requirements
@@ -36,18 +37,23 @@ This project provides a server-side example of Approov token verification for a 
 1. ***Approov account*** - If you're new, sign up for an [Approov trial account](https://approov.io/signup).
 2. ***Approov CLI 3.6 initialized*** - Follow the [installation guide](https://ext.approov.io/docs/latest/approov-installation/#initializing-the-approov-cli) and confirm `approov whoami` works.
 3. ***Install curl*** - Ensure the `curl` CLI is available.
-4. You need to add your approov config file into root project
+4. ***Install openssl and xxd*** - Ensure the `openssl` and `xxd` CLIs are available.
+4. You need to add your Approov config file to the project root:
 ```bash
 approov secret -getBackendConfig approov-config.json
 ```
 
 5. ***Register API domain*** - point Approov at your backend API (default: example.com):
    ```bash
-   approov api -add example.com
+approov api -add example.com
    ```
 
-6. ***Install Docker and Docker Compose*** - follow the official guide: [Docker docs](https://docs.docker.com/get-started/get-docker/)
+6. ***Install Docker*** - follow the official guide: [Docker docs](https://docs.docker.com/get-started/get-docker/)
 
+7. ***Create .env file*** - copy .env.example so there is a place to store the http port.
+```bash
+cp .env.example .env
+```
 ## Try it yourself using Docker
 
 *Once all requirements are met, run:*
@@ -65,24 +71,24 @@ This script:
 
 ### Automated and Manual Testing
 
-*When the server is running (in a different terminal), validate the endpoints via the automated bash script or by running the manual checks below*
+*When the server is running (in a different terminal), validate the endpoints via the automated bash script or by running the manual checks below.*
 
 ```bash
 bash test.sh
 ```
 
 This script:
-- It has a menu with 4 options:
-  - 1. basic test - run all tests (such as approov-token, token-binding, token-double-binding, content-digest, message-signing) with default keyset 
-  - 2. main algorithms test - run all test 3 times with different algorithms (HS256, RS256, ES256)
-  - 3. all algorithms test - run all tests with all available algorithms (HS256, HS384, HS512, RS256, RS384, RS512, PS256, PS384, PS512, ES256, ES384, ES512)
-  - 4. exit - exit from the script
+- Shows a menu with 4 options:
+  - 1. basic test - runs all tests (such as approov-token, token-binding, token-double-binding, content-digest, message-signing) with the default keyset.
+  - 2. main algorithms test - runs all tests 3 times with different algorithms (HS256, RS256, ES256).
+  - 3. all algorithms test - runs all tests with all available algorithms (HS256, HS384, HS512, RS256, RS384, RS512, PS256, PS384, PS512, ES256, ES384, ES512).
+  - 4. exit - exits the script.
 - Verifies that the `approov` and `curl` commands are installed.
 - Checks Approov status by calling `/approov-state` (enabled vs disabled).
-- Runs endpoint tests against `/unprotected` (no token), `/token-check` (valid/invalid Approov tokens), `/token-binding` (token bound to `Authorization`), `/token-double-binding` (token bound to `Authorization` + `SessionId`), `content-digest` (POST request with content and content-digest in the header) `/message-signing` (token with public key, `Signature` and `Signature-input`).
-- Logs full request/response details to `.config/logs/<timestamp>.log` or `.config/logs/<algorithms>_<timestamp>.log`.
-- If you choose option 2 or 3, the Approov CLI will ask you to type ` YES ` to confirm keyset changes. For each algorithm the script creates a keyset, attaches it to `example.com`, downloads the new approov-config.json, copies it into the container, restarts the server and runs all tests. Afterwards it removes `example.com` and the keyset. When all algorithms are done, it re-adds `example.com` with the default keyset and restarts the server.
-- Script file works only 
+- Runs endpoint tests against `/unprotected` (no token), `/token-check` (valid/invalid Approov tokens), `/token-binding` (token bound to `Authorization`), `/token-double-binding` (token bound to `Authorization` + `SessionId`), `/content-digest` (POST request with a body and a `Content-Digest` header) and `/message-signing` (token with public key, `Signature` and `Signature-input`).
+- Logs full request/response details to `.config/logs/<timestamp>.log` or `.config/logs/<algorithm>_<timestamp>.log`.
+- If you choose option 2 or 3, the Approov CLI will ask you to type `YES` to confirm keyset changes. For each algorithm, the script creates a keyset, attaches it to `example.com`, downloads the new `approov-config.json`, copies it into the container, restarts the server and runs all tests. Afterwards it removes `example.com` and the keyset. When all algorithms are done, it re-adds `example.com` with the default keyset and restarts the server.
+- Script file works only when server was run with `run_server.sh` and the container is running.
 
 #### *1. Unprotected Endpoint (No Approov)*
 
@@ -109,8 +115,8 @@ Cache-Control: no-cache
 - The server verifies this token using the **Approov secret key** that is securely configured on the backend and checks:
     -  Token verification - confirms the token is signed by the Approov secret.
     -  Expiration (`exp` claim) - ensures the token is still valid.
-- If the token is valid → request is trusted.
-- If invalid → server returns `401 Unauthorized`.
+- If the token is valid → the request is trusted.
+- If it is invalid → the server returns `401 Unauthorized`.
 - **Purpose**: Protect API endpoints so that only authentic, unmodified Approov-integrated apps can access them.
 
 ***The following example shows how the API responds when an Approov token is required.***
@@ -178,9 +184,9 @@ Cache-Control: no-cache
 - The client sends three headers on authenticated API calls:
     - `Approov-Token`
     - `Authorization`
-    - `SessionId` It is combined with the `Authorization` header to create a stronger binding.
+    - `SessionId` - combined with the `Authorization` header to create a stronger binding.
 - Both are included in the hash inside the Approov token. This means the server verifies a single hash that covers both authentication credentials.
-- **Use case:** Stronger protection then single binding by tying both headers together.
+- **Use case:** Stronger protection than a single binding by tying both headers together.
 
 ***The following example shows how the API responds when an Approov token with two bindings is required.***
 
@@ -213,7 +219,8 @@ Cache-Control: no-cache
 - The client sends three headers on authenticated API calls:
     - `Approov-Token`
     - `Signature`
-    - `Signature-input`
+    - `Signature-Input`
+
 The server extracts the IPK (install public key) from the Approov token and verifies the signature using the Signature-Input parameters.
 
 - Guarantees that query parameters, headers, and request bodies cannot be modified in transit without invalidating the signature.
@@ -222,6 +229,7 @@ The server extracts the IPK (install public key) from the Approov token and veri
 - Signatures are generated for each request; only the public key stays the same.
 
 The following example shows how the API responds when an Approov token with message signing is required.
+
 *Generate a private key and derive its public key:*
 ```bash
 openssl ecparam -name prime256v1 -genkey -noout -out private_key.pem
@@ -289,10 +297,9 @@ Cache-Control: no-cache
     - `Content`
 
 The server hashes the request body and compares it with the `Content-Digest` header. The digest can also be included in the `Signature`.
+<!--For `Content-Digest` you need to generate a message signing request, you can reuse the existing Approov token.-->
 
-For `Content-Digest` you need to generate a message signing request, you can reuse the existing Approov token.
-
-*You need to hash your request body content to create `Content-Digest` header:*
+*You need to hash your request body to create the `Content-Digest` header:*
 ```bash
 CONTENT='{"key": "value", "id": 123}'
 RAW_CONTENT_DIGEST="$(printf '%s' "${CONTENT}" | openssl dgst -sha256 -binary | openssl base64 -A)"
@@ -302,48 +309,55 @@ CONTENT_DIGEST="sha-256=:${RAW_CONTENT_DIGEST}:"
 *Send the request with the token, content digest and the content.*
 
 ```bash
-curl -iX POST http://localhost:8088/message-signing \
+curl -iX POST http://localhost:8088/content-digest \
      -H "Content-Type: application/json" \
      -H "Approov-Token: ${TOKEN}" \
      -H "Content-Digest: ${CONTENT_DIGEST}" \
      -d "${CONTENT}"
 ```
 
-*6. How to change a keyset* 
+#### *6. How to change a keyset* 
 To create a new keyset you can use the following command, where `<algorithm_name>` is the algorithm you want to use for the keyset (for example: HS256, HS384, HS512, RS256, RS384, RS512, PS256, PS384, PS512, ES256, ES384, ES512):
 ```bash
 approov keyset -add <algorithm_name>
 ```
-You can find actual available algorithms by running `approov keyset -help` command.
+You can find the currently available algorithms by running the `approov keyset -help` command.
 
 ```bash
 approov api -add example.com -keySetKID <key_set_id>  
 ```
-You can find the key set id by running `approov keyset -list` command.
+You can find the keyset ID by running the `approov keyset -list` command.
 
-Also, you need to restart a server and download new approov-config.json file.
+You also need to download the new `approov-config.json` file and restart the server:
 ```bash 
 approov secret -getBackendConfig approov-config.json  
 ```
 
-*if you want to remove keyset*
-Just run the following command:
+*If you want to remove a keyset,*
+just run the following commands:
 ```bash
 approov api -add example.com
 approov keyset -remove -kid <key_set_id>
 ```
-It will set the default keyset for example.com and remove the keyset with the specified id.
+This sets the default keyset for `example.com` and removes the keyset with the specified ID.
 
-***YOU CAN'T REMOVE KEYSET IF IT ATTACHES TO ANY OF APIs***
+***YOU CAN'T REMOVE A KEYSET WHILE IT IS ATTACHED TO ANY API.***
+
+#### *Useful information*
+*If you want to see approov errors output, use command below*
+```Go
+approov.EnableOutputError()
+```
+*Also, you can read more about package endpoint policy here [][]*
 ## Reporting Issues
 
 **Environments where the quickstart was tested:**
 ```text
-* Runtime: go1.27.3 darwin/arm64
-* Build Tool: Go Toolchain 1.27.3
+* Runtime: go1.27.1 darwin/arm64
+* Build Tool: Go Toolchain 1.27.1
 ```
 
-If you encounter any problems while following this guide, or have any other concerns, please let us know by opening an issue [here](https://github.com/approov/quickstart-java-spring-token-check/issues) and we will be happy to assist you.
+If you encounter any problems while following this guide, or have any other concerns, please let us know by opening an issue [here](https://github.com/approov/quickstart-golang-token-check/issues) and we will be happy to assist you.
 
 ## Useful Links
 

@@ -342,6 +342,7 @@ func NewPolicyManager(settings EndpointPolicy, defaulPolicy bool) (*SecurityMana
 				RequireSigning: false,     // Only approval / signing required
 				Public:         false,     // Defaults to false
 				BindingHeaders: nil,       // Defaults to nil
+				ContentDigest:  false,     // Defaults to false
 				SigningLabel:   "install", // signing label
 			}
 		}
