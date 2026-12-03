@@ -348,7 +348,7 @@ This sets the default keyset for `example.com` and removes the keyset with the s
 ```Go
 approov.EnableOutputError()
 ```
-*Also, you can read more about package endpoint policy here [][]*
+*Also, you can read more about package endpoint policy here [POLICY](https://github.com/approov/quickstart-golang-token-check/blob/refactor/golang-package/POLICY.md)*
 ## Reporting Issues
 
 **Environments where the quickstart was tested:**
