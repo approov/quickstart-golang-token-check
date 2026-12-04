@@ -61,9 +61,8 @@ func startServer() {
 	}
 	config := approov.Init()
 
-	policy, _ := approov.NewPolicyManager(approov.EndpointPolicy{}, true)
-	policy.AddRoute("GET", "/unprotected", approov.EndpointPolicy{Public: true})
-	policy.AddRoute("GET", "/approov-state", approov.EndpointPolicy{Public: true})
+	policy := approov.NewPolicyManager(approov.EndpointPolicy{}, true)
+	policy.AddMultipleRoutes("GET", []string{"/unprotected", "/approov-state"}, approov.EndpointPolicy{Public: true})
 	policy.AddRoute("GET", "/token-binding", approov.EndpointPolicy{BindingHeaders: []string{"Authorization"}})
 	policy.AddRoute("GET", "/token-double-binding", approov.EndpointPolicy{BindingHeaders: []string{"Authorization", "SessionId"}})
 	policy.AddRoute("*", "/message-signing", approov.EndpointPolicy{RequireSigning: true})

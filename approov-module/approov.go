@@ -334,7 +334,7 @@ func EnableOutputError() {
 }
 
 // policy setting, use defaulPolicy = true for default settings for all endpoints (only approov token requiment)
-func NewPolicyManager(settings EndpointPolicy, defaulPolicy bool) (*SecurityManager, error) {
+func NewPolicyManager(settings EndpointPolicy, defaulPolicy bool) *SecurityManager {
 	// Check if settings was left uninitialized / empty
 	if defaulPolicy {
 		{
@@ -349,21 +349,45 @@ func NewPolicyManager(settings EndpointPolicy, defaulPolicy bool) (*SecurityMana
 		return &SecurityManager{
 			defaultPolicy: settings,
 			routes:        make(map[Route]EndpointPolicy),
-		}, nil
+		}
 	}
 
 	if settings.Public && (len(settings.BindingHeaders) > 0 || settings.RequireSigning) {
-		return nil, fmt.Errorf("approov: route cannot be public and require binding/signing")
+		panic("approov: route cannot be public and require binding/signing")
 	}
 	return &SecurityManager{
 		defaultPolicy: settings,
 		routes:        make(map[Route]EndpointPolicy),
-	}, nil
+	}
 
 }
 
+func (sm *SecurityManager) AddMultipleRoutes(method string, paths []string, policy EndpointPolicy) {
+	m := strings.ToUpper(strings.TrimSpace(method))
+	if m == "" {
+		m = "*" // any method
+	}
+	for _, p := range paths {
+		p = strings.TrimSpace(p)
+		fmt.Println(p)
+		if !strings.HasPrefix(p, "/") {
+			panic("approov: path must start with a leading slash")
+		}
+		// the policy cannot be public and require binding/signing at the same time
+		if policy.Public && (len(policy.BindingHeaders) > 0 || policy.RequireSigning || policy.ContentDigest) {
+			panic("approov: route cannot be public and require binding/signing")
+		}
+		if policy.RequireSigning && policy.SigningLabel == "" {
+			policy.SigningLabel = "install"
+		}
+		route := Route{Method: m, Path: p}
+		sm.routes[route] = policy
+
+	}
+}
+
 // add route the policy, path should have format /<your-endpoint>, you can write "" instead of method to match any method
-func (sm *SecurityManager) AddRoute(method string, path string, policy EndpointPolicy) error {
+func (sm *SecurityManager) AddRoute(method string, path string, policy EndpointPolicy) {
 	// normalize the path
 	m := strings.ToUpper(strings.TrimSpace(method))
 	if m == "" {
@@ -371,12 +395,12 @@ func (sm *SecurityManager) AddRoute(method string, path string, policy EndpointP
 	}
 	p := strings.TrimSpace(path)
 	if !strings.HasPrefix(p, "/") {
-		return fmt.Errorf("approov: path %q must start with a leading slash", path)
+		panic("approov: path must start with a leading slash")
 	}
 
 	// the policy cannot be public and require binding/signing at the same time
-	if policy.Public && (len(policy.BindingHeaders) > 0 || policy.RequireSigning) {
-		return fmt.Errorf("approov: route %s %s cannot be public and require binding/signing", m, p)
+	if policy.Public && (len(policy.BindingHeaders) > 0 || policy.RequireSigning || policy.ContentDigest) {
+		panic("approov: route cannot be public and require binding/signing")
 	}
 	// set default rule for signing label
 	if policy.RequireSigning && policy.SigningLabel == "" {
@@ -386,8 +410,6 @@ func (sm *SecurityManager) AddRoute(method string, path string, policy EndpointP
 	// create a route
 	route := Route{Method: m, Path: p}
 	sm.routes[route] = policy
-
-	return nil
 }
 
 func (sm *SecurityManager) GetPolicy(method string, path string) EndpointPolicy {
@@ -710,12 +732,12 @@ func ParseECDSAPublicKey(base64Key string) (*ecdsa.PublicKey, error) {
 	// ensure the is correct
 	genericKey, err := x509.ParsePKIXPublicKey(derBytes)
 	if err != nil {
-		return nil, fmt.Errorf("failed to parse PKIX public key: %w", err.Error())
+		return nil, fmt.Errorf("failed to parse PKIX public key: %v", err.Error())
 	}
 	// verify is key specific ECDSA
 	pubKey, ok := genericKey.(*ecdsa.PublicKey)
 	if !ok {
-		return nil, fmt.Errorf("key is not an ECDSA public key (got %T)")
+		return nil, fmt.Errorf("key is not an ECDSA public key")
 	}
 
 	return pubKey, nil
