@@ -8,6 +8,7 @@ This project provides a server-side example of Approov token verification for a 
  - `/token-double-binding` - requires a valid Approov token which is bound to two header values.
  - `/content-digest` - requires a valid Approov token, a `Content-Digest` header and a request body.
  - `/message-signing` - requires a valid Approov token with an install public key, a `Signature` and a `Signature-Input`.
+ - `/account-message-signing` - requires a valid Approov token with an account signing secret message signing id, a `Signature` and a `Signature-Input` with `account` label.
 
 ## Approov Token Verification Flow
 
@@ -42,15 +43,20 @@ This project provides a server-side example of Approov token verification for a 
 ```bash
 approov secret -getBackendConfig approov-config.json
 ```
-
 5. ***Register API domain*** - point Approov at your backend API (default: example.com):
+
    ```bash
 approov api -add example.com
    ```
 
 6. ***Install Docker*** - follow the official guide: [Docker docs](https://docs.docker.com/get-started/get-docker/)
 
-7. ***Create .env file*** - copy .env.example so there is a place to store the http port.
+7. ***Create .env file*** - paste you account message signing secret to .env, and than copy .env.example so there is a place to store the http port.
+copy your secret
+```bash
+approov secret -messageSigningKey get-raw
+```
+paste it into .env and copy file 
 ```bash
 cp .env.example .env
 ```
@@ -290,7 +296,17 @@ Cache-Control: no-cache
 - *The `expires` time has passed.*
 - *The algorithm isn't supported, such as `ecdsa-p384-sha384`.*
 
-#### *5. Content-Digest*
+
+#### *5. Account Message Signing*
+- The client sends three headers on authenticated API calls:
+    - `Approov-Token`
+    - `Signature`
+    - `Signature-Input`
+***To enable account message signing, write your message signing secret into .env file***
+
+
+
+#### *6. Content-Digest*
 - The client sends the following:
     - `Approov-Token`
     - `Content-Digest`
@@ -316,7 +332,7 @@ curl -iX POST http://localhost:8088/content-digest \
      -d "${CONTENT}"
 ```
 
-#### *6. How to change a keyset* 
+#### *7. How to change a keyset* 
 To create a new keyset you can use the following command, where `<algorithm_name>` is the algorithm you want to use for the keyset (for example: HS256, HS384, HS512, RS256, RS384, RS512, PS256, PS384, PS512, ES256, ES384, ES512):
 ```bash
 approov keyset -add <algorithm_name>
