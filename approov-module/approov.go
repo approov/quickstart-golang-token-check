@@ -5,6 +5,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/hmac"
 	"crypto/sha256"
+	"crypto/sha512"
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
@@ -31,6 +32,9 @@ import (
 //	}
 //
 // new config file
+
+var AccountSigningSecret []byte = nil
+
 type ApproovConfig struct {
 	DefaultPassJWKS JWKS           `json:"defaultPassJWKS"`
 	PassJWKS        JWKS           `json:"passJWKS"`
@@ -84,10 +88,10 @@ type UniversalRequest struct {
 // signature struct to hold the signature and its metadata
 type ResolvedSignature struct {
 	// signature
-	Label             string
-	RawSingatureInput string
-	SignatureBytes    []byte
-	SignatureInput    string
+	Label             string //
+	RawSingatureInput string // params
+	SignatureBytes    []byte // without label signature
+	SignatureInput    string //built message
 	// metadata
 	Metadata Metadata
 }
@@ -101,11 +105,13 @@ type Metadata struct {
 
 // EndpointPolicy defines the specific rules for an endpoint
 type EndpointPolicy struct {
-	Public         bool     // Skip all Approov checks
-	BindingHeaders []string // Empty slice if binding is not required, most be lower case, e.g. "authorization"
-	RequireSigning bool     // True if message signing is mandatory
-	SigningLabel   string   // The label to look for in the Signature-Input header, "install" by default, most e lower case
-	ContentDigest  bool     // True if content digest is required
+	Public                bool     // Skip all Approov checks
+	BindingHeaders        []string // Empty slice if binding is not required, most be lower case, e.g. "authorization"
+	RequireInstallSigning bool     // True if message signing is mandatory
+	InstallSigningLabel   string   // The label to look for in the Signature-Input header, "install" by default, most e lower case
+	ContentDigest         bool     // True if content digest is required
+	RequireAccountSigning bool     // True if account message signing is required
+	AccountSigningLabel   string   // The label to look for in the Signature-Input header, "account" by default, most be lower case
 }
 
 // SecurityManager holds the compiled routes and the fallback default
@@ -120,6 +126,7 @@ type Route struct {
 }
 
 var WriteError bool = false
+var AnnotateMode bool = false
 
 // initialise the middleware only fog GIN
 func MiddlewareGIN(config ApproovConfig, sm *SecurityManager) gin.HandlerFunc {
@@ -150,8 +157,8 @@ func MiddlewareGIN(config ApproovConfig, sm *SecurityManager) gin.HandlerFunc {
 				return
 			}
 		}
-		if policy.RequireSigning {
-			a, err := VerifyMessageSigning(claims, norm_r, policy.SigningLabel)
+		if policy.RequireInstallSigning {
+			a, err := VerifyMessageSigning(claims, norm_r, policy.InstallSigningLabel)
 			if !a {
 				c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": err.Error()})
 				if OutputError {
@@ -264,7 +271,6 @@ func Middleware(config ApproovConfig, sm *SecurityManager) func(http.Handler) ht
 			tokenStr := r.Header.Get("Approov-Token")
 			// check if token valid
 			claims, err := verifyApproovToken(tokenStr, config, time.Now().UTC())
-
 			if err != nil {
 				// log the error
 				w.Header().Set("Content-Type", "application/json")
@@ -274,6 +280,7 @@ func Middleware(config ApproovConfig, sm *SecurityManager) func(http.Handler) ht
 				if OutputError {
 					fmt.Printf("Approov token verification failed: %v\n", err)
 				}
+
 				return
 			}
 			//check token-binding
@@ -281,18 +288,29 @@ func Middleware(config ApproovConfig, sm *SecurityManager) func(http.Handler) ht
 				if ok, err := VerifyBinding(claims, norm_r, policy.BindingHeaders); !ok {
 					w.WriteHeader(http.StatusUnauthorized)
 					if OutputError {
-						fmt.Printf("Approov token verification failed: %v\n", err)
+						fmt.Printf("Approov Token-Binding verification failed: %v\n", err)
 					}
 					return
 				}
 			}
 			// check the message signing
-			if policy.RequireSigning {
-				a, err := VerifyMessageSigning(claims, norm_r, policy.SigningLabel)
+			if policy.RequireInstallSigning {
+				a, err := VerifyMessageSigning(claims, norm_r, policy.InstallSigningLabel)
 				if !a {
 					w.WriteHeader(http.StatusUnauthorized)
 					if OutputError {
-						fmt.Printf("Approov token verification failed: %v\n", err)
+						fmt.Printf("Approov Install Message Signing verification failed: %v\n", err)
+					}
+					return
+				}
+			}
+			// account signature
+			if policy.RequireAccountSigning {
+				a, err := VerifyAccountMessageSigning(claims, norm_r, policy.AccountSigningLabel)
+				if !a {
+					w.WriteHeader(http.StatusUnauthorized)
+					if OutputError {
+						fmt.Printf("Approov Account Message Signing verification failed: %v\n", err)
 					}
 					return
 				}
@@ -333,17 +351,23 @@ func EnableOutputError() {
 	OutputError = true
 }
 
+func AnnotateModeEnable() {
+	AnnotateMode = true
+}
+
 // policy setting, use defaulPolicy = true for default settings for all endpoints (only approov token requiment)
 func NewPolicyManager(settings EndpointPolicy, defaulPolicy bool) *SecurityManager {
 	// Check if settings was left uninitialized / empty
 	if defaulPolicy {
 		{
 			settings = EndpointPolicy{
-				RequireSigning: false,     // Only approval / signing required
-				Public:         false,     // Defaults to false
-				BindingHeaders: nil,       // Defaults to nil
-				ContentDigest:  false,     // Defaults to false
-				SigningLabel:   "install", // signing label
+				RequireInstallSigning: false,     // Only approval / signing required
+				RequireAccountSigning: false,     // Only approval / signing required
+				Public:                false,     // Defaults to false
+				BindingHeaders:        nil,       // Defaults to nil
+				ContentDigest:         false,     // Defaults to false
+				InstallSigningLabel:   "install", // signing label
+				AccountSigningLabel:   "account", // account signing label
 			}
 		}
 		return &SecurityManager{
@@ -352,7 +376,7 @@ func NewPolicyManager(settings EndpointPolicy, defaulPolicy bool) *SecurityManag
 		}
 	}
 
-	if settings.Public && (len(settings.BindingHeaders) > 0 || settings.RequireSigning) {
+	if settings.Public && (len(settings.BindingHeaders) > 0 || settings.RequireInstallSigning) {
 		panic("approov: route cannot be public and require binding/signing")
 	}
 	return &SecurityManager{
@@ -369,16 +393,15 @@ func (sm *SecurityManager) AddMultipleRoutes(method string, paths []string, poli
 	}
 	for _, p := range paths {
 		p = strings.TrimSpace(p)
-		fmt.Println(p)
 		if !strings.HasPrefix(p, "/") {
 			panic("approov: path must start with a leading slash")
 		}
 		// the policy cannot be public and require binding/signing at the same time
-		if policy.Public && (len(policy.BindingHeaders) > 0 || policy.RequireSigning || policy.ContentDigest) {
+		if policy.Public && (len(policy.BindingHeaders) > 0 || policy.RequireInstallSigning || policy.ContentDigest) {
 			panic("approov: route cannot be public and require binding/signing")
 		}
-		if policy.RequireSigning && policy.SigningLabel == "" {
-			policy.SigningLabel = "install"
+		if policy.RequireInstallSigning && policy.InstallSigningLabel == "" {
+			policy.InstallSigningLabel = "install"
 		}
 		route := Route{Method: m, Path: p}
 		sm.routes[route] = policy
@@ -399,14 +422,16 @@ func (sm *SecurityManager) AddRoute(method string, path string, policy EndpointP
 	}
 
 	// the policy cannot be public and require binding/signing at the same time
-	if policy.Public && (len(policy.BindingHeaders) > 0 || policy.RequireSigning || policy.ContentDigest) {
+	if policy.Public && (len(policy.BindingHeaders) > 0 || policy.RequireInstallSigning || policy.ContentDigest) {
 		panic("approov: route cannot be public and require binding/signing")
 	}
 	// set default rule for signing label
-	if policy.RequireSigning && policy.SigningLabel == "" {
-		policy.SigningLabel = "install"
+	if policy.RequireInstallSigning && policy.InstallSigningLabel == "" {
+		policy.InstallSigningLabel = "install"
 	}
-
+	if policy.RequireAccountSigning && AccountSigningSecret == nil {
+		panic("approov: account signing is required but the account signing secret is not set, please add it")
+	}
 	// create a route
 	route := Route{Method: m, Path: p}
 	sm.routes[route] = policy
@@ -481,10 +506,44 @@ func extractSingleHeaderValue(r *UniversalRequest, name string) (string, error) 
 	}
 	return value, nil
 }
+func b64(s string) ([]byte, error) {
+	s = strings.TrimSpace(s)
+	s = strings.ReplaceAll(s, "-", "+")
+	s = strings.ReplaceAll(s, "_", "/")
+	s = strings.TrimRight(s, "=")
+	return base64.RawStdEncoding.DecodeString(s)
+}
+func mustB64(s string) ([]byte, error) {
+	b, err := b64(s)
+	if err != nil {
+		return nil, fmt.Errorf("failed to decode base64: %w", err)
+	}
+	return b, nil
+}
+func SetAccountSigningSecret(secret string) {
+	var err2 error
+	AccountSigningSecret, err2 = base64.StdEncoding.DecodeString(secret)
+	if err2 != nil {
+		panic("Failed to decode account signing secret: " + err2.Error())
+	}
+}
 
-// initialise the approov secret from the config file
-func Init() ApproovConfig {
+func Init(path string) ApproovConfig {
+	data, err := loadEnvFile(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			panic("approov config file not found; relying on environment variables")
+		} else {
+			panic("Failed to load approov config: " + err.Error())
+		}
+	}
+	return data
+}
+
+// initialise the approov secret from the config file and APPROOV_ACCOUNT_MESSAGE from .env file, if the secret is not set, account signing will be disabled
+func InitDotEnv() ApproovConfig {
 	data, err := loadEnvFile("approov-config.json")
+	SetAccountSigningSecret(os.Getenv("APPROOV_ACCOUNT_MESSAGE"))
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			panic("approov-config.json file not found; relying on environment variables")
@@ -860,7 +919,7 @@ func FindSignature(r *UniversalRequest, targetLabelPrefix string) (*ResolvedSign
 
 			// Clean binary sequence delimiters (:base64:)
 			sigClean := strings.Trim(sigVal, ":")
-			sigByte, err := base64.StdEncoding.DecodeString(sigClean)
+			sigByte, err := mustB64(sigClean)
 			if err != nil {
 				return nil, fmt.Errorf("failed to decode signature for %q: %w", label, err)
 			}
@@ -957,6 +1016,50 @@ func ContentDigestMatch(r *UniversalRequest) (bool, error) {
 	expectedDigest := "sha-256=:" + hashB64 + ":"
 	if strings.TrimSpace(contentDigestHeaders[0]) != expectedDigest {
 		return false, fmt.Errorf("content-digest does not match the request body")
+	}
+
+	return true, nil
+}
+
+func keyFor(secret, did []byte) []byte {
+	mac := hmac.New(sha512.New, secret)
+	mac.Write(did)
+	return mac.Sum(nil)
+}
+
+func hs256(key, msg []byte) []byte {
+	mac := hmac.New(sha256.New, key)
+	mac.Write(msg)
+	return mac.Sum(nil)
+}
+
+func VerifyAccountMessageSigning(claims map[string]any, r *UniversalRequest, label string) (bool, error) {
+	// is key id in the approov token
+	mskid, ok := claims["mskid"].(string)
+	raw_did, ok2 := claims["did"].(string)
+	did, err := mustB64(raw_did)
+	if !ok || !ok2 || err != nil {
+		return false, fmt.Errorf("token missing mskid or did claim, make sure that you turn on account signing in your account")
+	}
+	sig, err := verifyHandler(r, label)
+	if err != nil {
+		return false, fmt.Errorf("failed to find signatures header: %w", err)
+	}
+
+	if sig.Metadata.TimeExpired < int(time.Now().Unix()) || sig.Metadata.TimeCreated > int(time.Now().Unix()) {
+		return false, fmt.Errorf("signature is expired or create in the future")
+	}
+	if sig.Metadata.Algorithm != "hmac-sha256" {
+		return false, fmt.Errorf("signature algorithm mismatch")
+	}
+
+	if mskid != string(AccountSigningSecret)[0:len(mskid)] {
+		return false, fmt.Errorf("mskid does not match the account signing secret")
+	}
+	k := keyFor(AccountSigningSecret, did)
+
+	if !hmac.Equal(hs256(k, []byte(sig.SignatureInput)), sig.SignatureBytes) {
+		return false, fmt.Errorf("signature does not match the request")
 	}
 
 	return true, nil

@@ -213,6 +213,17 @@ run_test() {
 	print_test_result "${name}" "${expected}" "${status}" "${resp}"
 }
 
+b64url_encode() {
+  openssl base64 -e -A | tr '+/' '-_' | tr -d '='
+}
+
+b64url_decode() {
+  local input="$1"
+  local pad=$(( (4 - ${#input} % 4) % 4 ))
+  printf '%s%.*s' "$input" "$pad" "====" | tr '_-' '/+' | openssl base64 -d -A
+}
+
+
 setup () {
     while true; do
       echo "approov-package testing"
@@ -836,9 +847,62 @@ package_test() {
         -H "Signature-Input: ${SIGNATURE_INPUT}" \
         "${BASE_URL}/message-signing"
 
-	echo
+    #6 Account Message Signing
+    # inject mskid into header
+    raw_key=$(approov secret -messageSigningKey get-raw | tail -n 1)
+    not_raw_key=$(approov secret -messageSigningKey get-base64 | tail -n 1)
+    printf '%s\n' "${raw_key}" > "${TOKDIR}/account_message_key.txt"
+    key_id=$(approov secret -messageSigningKey get-raw | awk '{print $3}')
+    # read existed token
+    jwt=$(tr -d '[:space:]' < "${TOKDIR}/approov_token_valid")
+    IFS='.' read -r old_header payload old_sig <<< "$jwt"
+    # decode header and inject "mskid": key_id
+    new_header=$(b64url_decode "$old_header" | jq -c --arg mskid "${key_id}" '. + {"mskid": $mskid}')
+    # re-encode header and combine with existing payload
+    encoded_header=$(printf '%s' "$new_header" | b64url_encode)
+    unsigned_token="${encoded_header}.${payload}"
+    # re-sign with HS512 and overwrite the file
+    new_sig=$(printf '%s' "$unsigned_token" | openssl dgst -sha512 -hmac "$raw_key" -binary | b64url_encode)
+    printf '%s\n' "${unsigned_token}.${new_sig}" > "${TOKDIR}/approov_accmsg_token_valid"
+
+    # Set up timestamps and build the canonical signature base string
+    local CREATED="1744292750"
+    local EXPIRES="1999999999"
+    local TOKEN_VAL
+    TOKEN_VAL="$(<"${TOKDIR}/approov_accmsg_token_valid")"
+
+    # valid GET request with @method
+    local SIG_PARAMS='("@method" "approov-token");alg="hmac-sha256";created='"${CREATED}"';expires='"${EXPIRES}"
+
+    local SIG_BASE
+    SIG_BASE="\"@method\": GET
+\"approov-token\": ${TOKEN_VAL}
+\"@signature-params\": ${SIG_PARAMS}"
+
+    local RAW_SIG
+    RAW_SIG="$(printf '%s' "${SIG_BASE}" \
+        | openssl dgst -sha512 -hmac "$(cat "${TOKDIR}/account_message_key.txt")" -binary \
+        | openssl base64 -A \
+        | tr '+/' '-_' \
+        | tr -d '=')"
+
+
+    local SIGNATURE_INPUT="account=${SIG_PARAMS}"
+    local SIG_VAL="account=:${RAW_SIG}:"
+
+    run_test \
+        "Account Message Signing - minimal components valid" \
+        "${success_code}" \
+        -H "approov-token: ${TOKEN_VAL}" \
+        -H "Signature: ${SIG_VAL}" \
+        -H "Signature-Input: ${SIGNATURE_INPUT}" \
+        "${BASE_URL}/account-message-signing"
+
+
+   	echo
 	echo "Full request and response details are saved in:"
 	echo "  ${LOGFILE}"
+
 }
 
 

@@ -54,19 +54,25 @@ func contentDigestHandler(response http.ResponseWriter, request *http.Request) {
 	response.WriteHeader(http.StatusOK)
 }
 
+func accountMessageSigningHandler(response http.ResponseWriter, request *http.Request) {
+	log.Println("Account message signing")
+	response.WriteHeader(http.StatusOK)
+}
+
 func startServer() {
 	httpPort, exists := os.LookupEnv("HTTP_PORT")
 	if !exists {
 		httpPort = "8088"
 	}
-	config := approov.Init()
+	config := approov.InitDotEnv()
 
 	policy := approov.NewPolicyManager(approov.EndpointPolicy{}, true)
 	policy.AddMultipleRoutes("GET", []string{"/unprotected", "/approov-state"}, approov.EndpointPolicy{Public: true})
 	policy.AddRoute("GET", "/token-binding", approov.EndpointPolicy{BindingHeaders: []string{"Authorization"}})
 	policy.AddRoute("GET", "/token-double-binding", approov.EndpointPolicy{BindingHeaders: []string{"Authorization", "SessionId"}})
-	policy.AddRoute("*", "/message-signing", approov.EndpointPolicy{RequireSigning: true})
+	policy.AddRoute("*", "/message-signing", approov.EndpointPolicy{RequireInstallSigning: true})
 	policy.AddRoute("POST", "/content-digest", approov.EndpointPolicy{ContentDigest: true})
+	policy.AddRoute("GET", "/account-message-signing", approov.EndpointPolicy{RequireAccountSigning: true})
 
 	// output errors
 	approov.EnableOutputError()
@@ -98,6 +104,7 @@ func main() {
 	http.HandleFunc("/token-double-binding", approovTokenDoubleBindingHandler)
 	http.HandleFunc("/message-signing", messageSigningHandler)
 	http.HandleFunc("/content-digest", contentDigestHandler)
+	http.HandleFunc("/account-message-signing", accountMessageSigningHandler)
 
 	startServer()
 
