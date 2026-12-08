@@ -141,12 +141,13 @@ print_test_result() {
 	local status="$3"
 	local resp="$4"
 
-	local result="Failed"
-	if [[ "${status}" == "${expected}" ]]; then
-		result="Passed"
-	fi
+    local result=$'\033[0;31mFailed\033[0m'
+    if [[ "${status}" == "${expected}" ]]; then
+    	result=$'\033[0;32mPassed\033[0m'
+    fi
 
-	echo "${name}: ${result}  (status: ${status}, expected: ${expected})"
+    echo "${name}: ${result}  (status: ${status}, expected: ${expected})"
+
 
 	{
 		echo "Test: ${name}"
@@ -228,7 +229,7 @@ setup () {
     while true; do
       echo "approov-package testing"
       echo "1. basic test (approov-token, token-binding, token-double-binding, content-digest, message-signing)"
-      echo "2. main algorithms test (HS256, RS256, ES256)"
+      echo "2. main algorithms test (HS256, RS256, ES256, A256GCMKW)"
       echo "3. all algorithms test (HS256, HS384, HS512, RS256, RS384, RS512, PS256, PS384, PS512, ES256, ES384, ES512)"
       echo "4. exit"
 
@@ -311,7 +312,7 @@ pre_package_test() {
         echo "you have reached the limit of keysets. please remove some keysets before running the test."
         exit 1
     elif [[ "$setup_name" == "main_algorithms" ]]; then
-        AllowedAlgorhitms=("HS256" "RS256" "ES256")
+        AllowedAlgorhitms=("HS256" "RS256" "ES256" "A256GCMKW")
         for alg in "${AllowedAlgorhitms[@]}"; do
         	echo "algorithm: $alg"
         	ALG_USED="${alg}_"
@@ -332,7 +333,7 @@ pre_package_test() {
     approov api -add example.com
     restart_server
     elif [[ "$setup_name" == "all_algorithms" ]]; then
-        AllowedAlgorhitms=("HS256" "HS384" "HS512" "RS256" "RS384" "RS512" "PS256" "PS384" "PS512" "ES256" "ES384" "ES512")
+        AllowedAlgorhitms=("HS256" "HS384" "HS512" "RS256" "RS384" "RS512" "PS256" "PS384" "PS512" "ES256" "ES384" "ES512" "A256GCMKW")
         for alg in "${AllowedAlgorhitms[@]}"; do
         	echo "algorithm: $alg"
         	ALG_USED="${alg}_"
@@ -854,6 +855,53 @@ package_test() {
         "${BASE_URL}/message-signing"
 
     #6 Account Message Signing
+    # preperation
+    kid=$(jq -r '."apis"."example.com"."kid"' approov-config.json)
+    kid=""
+    if [[ $kid == "" ]]; then
+        echo "Account Message Signing - you can test account signing only with differnt key sets, please select option number 2 or 3 in the main menu to add a key set and run the test."
+       	echo
+        echo "Full request and response details are saved in:"
+        echo "  ${LOGFILE}"
+        return 0
+    fi
+
+    id="50"
+    if [[ -z "$kid" ]]; then
+    selected_key=$(jq -c --arg id "$id" '[.passJWKS.keys[] | select(.kid == $id)][0]' approov-config.json)
+    key=$(echo "$selected_key" | jq -r '.k')
+    fi
+
+    echo "Selected k: $key"
+    echo "Selected key: $selected_key"
+
+    # creating a json config file
+    alg
+    mskid
+
+    jq -n \
+      --arg alg "HS256" \
+      --arg typ "JWT" \
+      --arg kid "22" \
+      --arg mskid "123" \
+      --argjson exp 1999999999 \
+      --arg ip "1.2.3.4" \
+      --arg did "ExampleApproovTokenDID==" \
+      '{header: {alg: $alg, typ: $typ, kid: $kid, mskid: $mskid}, payload: {exp: $exp, ip: $ip, did: $did}}' > .config/account_message_signing.json
+      current="$(approov keyset -list | awk '{print $1}' | tail -n 1)"
+
+
+
+
+
+
+
+
+
+
+
+
+
     # inject mskid into header
     raw_key=$(approov secret -messageSigningKey get-raw | tail -n 1)
     not_raw_key=$(approov secret -messageSigningKey get-base64 | tail -n 1)

@@ -657,7 +657,8 @@ func verifyApproovToken(reqToken string, config ApproovConfig, now time.Time) (m
 		return nil, fmt.Errorf("token is missing in the request headers")
 	}
 	// check if token encrypted and verify it
-	if strings.Count(rawToken, ".") != 5 {
+	fmt.Println("Raw token count: ", strings.Count(rawToken, "."))
+	if strings.Count(rawToken, ".") == 4 {
 		token, err := jose.ParseEncrypted(rawToken)
 		if err != nil {
 			return nil, fmt.Errorf("unsupported token signing algorithm")
