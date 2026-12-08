@@ -596,6 +596,7 @@ var allowedSigningAlgs = map[string]bool{
 	"RS256": true, "RS384": true, "RS512": true,
 	"PS256": true, "PS384": true, "PS512": true,
 	"ES256": true, "ES384": true, "ES512": true,
+	"A256GCMKW": true,
 }
 
 func convertJWKToJOSEKey(k JWK) (*jose.JSONWebKey, error) {
@@ -610,13 +611,62 @@ func convertJWKToJOSEKey(k JWK) (*jose.JSONWebKey, error) {
 	return &key, nil
 }
 
+func verifyEncApproovToken(token *jose.JSONWebEncryption, config ApproovConfig, now time.Time) (map[string]any, error) {
+	if !allowedSigningAlgs[token.Header.Algorithm] {
+		return nil, fmt.Errorf("unsupported token signing algorithm: %v", token.Header.Algorithm)
+	}
+	candidates := findKeySet(config, token.Header.KeyID, token.Header.Algorithm)
+	if len(candidates) == 0 {
+		return nil, fmt.Errorf("no matching key found for kid: %v and alg: %v", token.Header.KeyID, token.Header.Algorithm)
+	}
+	var claims map[string]any
+	var payload []byte
+	for _, candidate := range candidates {
+		joseKey, err := convertJWKToJOSEKey(candidate)
+
+		if err != nil {
+			return nil, fmt.Errorf("failed to convert JWK to JOSE key: %w", err)
+		}
+		payload, err = token.Decrypt(joseKey)
+
+		if err == nil {
+			break
+			// return nil, fmt.Errorf("token singnature missmatch")
+		}
+	}
+	if payload == nil {
+		return nil, fmt.Errorf("token singnature missmatch")
+	}
+	dec := json.NewDecoder(bytes.NewReader(payload))
+	dec.UseNumber()
+	if err := dec.Decode(&claims); err != nil {
+		return nil, fmt.Errorf("invalid token claims: %w", err)
+	}
+
+	if err := validateExpiration(claims, now); err != nil {
+		return nil, err
+	}
+	return claims, nil
+}
+
 // verify the approov token
 func verifyApproovToken(reqToken string, config ApproovConfig, now time.Time) (map[string]any, error) {
 	rawToken := strings.TrimSpace(reqToken)
-
 	// no token
 	if rawToken == "" {
 		return nil, fmt.Errorf("token is missing in the request headers")
+	}
+	// check if token encrypted and verify it
+	if strings.Count(rawToken, ".") != 5 {
+		token, err := jose.ParseEncrypted(rawToken)
+		if err != nil {
+			return nil, fmt.Errorf("unsupported token signing algorithm")
+		}
+		claims, err := verifyEncApproovToken(token, config, now)
+		if err != nil {
+			return nil, fmt.Errorf("failed to verify encrypted token: %w", err)
+		}
+		return claims, nil
 	}
 	token, err := jose.ParseSigned(rawToken)
 
@@ -626,7 +676,6 @@ func verifyApproovToken(reqToken string, config ApproovConfig, now time.Time) (m
 	if len(token.Signatures) != 1 {
 		return nil, fmt.Errorf("token must have exactly one signature")
 	}
-
 	header := token.Signatures[0].Header
 	alg := header.Algorithm
 	if !allowedSigningAlgs[alg] {
@@ -645,7 +694,7 @@ func verifyApproovToken(reqToken string, config ApproovConfig, now time.Time) (m
 			return nil, fmt.Errorf("failed to convert JWK to JOSE key: %w", err)
 		}
 		payload, err = token.Verify(joseKey)
-		if err == nil {
+		if err != nil {
 			break
 			// return nil, fmt.Errorf("token singnature missmatch")
 		}

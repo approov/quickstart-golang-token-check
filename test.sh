@@ -375,7 +375,13 @@ restart_server() {
 	echo "Server restarted with new config"
 }
 
+gen_local_key() {
+    kid=$(jq -r '."apis"."example.com"."kid"' approov-config.json)
 
+
+
+
+}
 
 package_test() {
     approov secret -getBackendConfig approov-config.json
