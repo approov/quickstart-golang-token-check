@@ -631,11 +631,11 @@ func verifyEncApproovToken(token *jose.JSONWebEncryption, config ApproovConfig, 
 
 		if err == nil {
 			break
-			// return nil, fmt.Errorf("token singnature missmatch")
+			// return nil, fmt.Errorf("token signature missmatch")
 		}
 	}
 	if payload == nil {
-		return nil, fmt.Errorf("token singnature missmatch")
+		return nil, fmt.Errorf("token signature missmatch")
 	}
 	dec := json.NewDecoder(bytes.NewReader(payload))
 	dec.UseNumber()
@@ -657,15 +657,14 @@ func verifyApproovToken(reqToken string, config ApproovConfig, now time.Time) (m
 		return nil, fmt.Errorf("token is missing in the request headers")
 	}
 	// check if token encrypted and verify it
-	fmt.Println("Raw token count: ", strings.Count(rawToken, "."))
 	if strings.Count(rawToken, ".") == 4 {
 		token, err := jose.ParseEncrypted(rawToken)
 		if err != nil {
-			return nil, fmt.Errorf("unsupported token signing algorithm")
+			return nil, fmt.Errorf("encrypted token: token is not a valid encrypted JWT: %w", err)
 		}
 		claims, err := verifyEncApproovToken(token, config, now)
 		if err != nil {
-			return nil, fmt.Errorf("failed to verify encrypted token: %w", err)
+			return nil, fmt.Errorf("encrypted token: failed to verify encrypted token: %w", err)
 		}
 		return claims, nil
 	}
@@ -695,13 +694,14 @@ func verifyApproovToken(reqToken string, config ApproovConfig, now time.Time) (m
 			return nil, fmt.Errorf("failed to convert JWK to JOSE key: %w", err)
 		}
 		payload, err = token.Verify(joseKey)
+		fmt.Println("payload: ", string(payload), "err: ", err)
 		if err != nil {
-			break
-			// return nil, fmt.Errorf("token singnature missmatch")
+			// break
+			return nil, fmt.Errorf("token signature missmatch")
 		}
 	}
 	if payload == nil {
-		return nil, fmt.Errorf("token singnature missmatch")
+		return nil, fmt.Errorf("token signature missmatch")
 	}
 	dec := json.NewDecoder(bytes.NewReader(payload))
 	dec.UseNumber()

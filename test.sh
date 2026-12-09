@@ -323,7 +323,9 @@ pre_package_test() {
         	approov api -add example.com -keySetKID "$current"
 
         	restart_server
-        	package_test
+        	package_test \
+                ${current} \
+                ${alg}
 
             echo "Removing example.com with KID: $current for algorithm: $alg"
         	approov api -remove example.com
@@ -344,7 +346,10 @@ pre_package_test() {
         	approov api -add example.com -keySetKID "$current"
 
         	restart_server
-        	package_test
+        	package_test \
+                ${current} \
+                ${alg}
+
 
             echo "Removing example.com with KID: $current for algorithm: $alg"
         	approov api -remove example.com
@@ -384,7 +389,16 @@ gen_local_key() {
 
 }
 
+base64url() {
+  base64 | tr '+/' '-_' | tr -d '=\n'
+}
+
 package_test() {
+
+    local keyset="${1:-default_keyset}"
+    local alg="${2:-default_alg}"
+
+
     approov secret -getBackendConfig approov-config.json
 	# 0) Unprotected endpoint.
 	run_test \
@@ -520,42 +534,42 @@ package_test() {
 
     # 4 Content Digest
 
-        # correct content-digest
-        local CONTENT='{"key": "value", "id": 123}'
-        local RAW_CONTENT_DIGEST
-        RAW_CONTENT_DIGEST="$(printf '%s' "${CONTENT}" | openssl dgst -sha256 -binary | openssl base64 -A)"
-        local CONTENT_DIGEST="sha-256=:${RAW_CONTENT_DIGEST}:"
+    # correct content-digest
+    local CONTENT='{"key": "value", "id": 123}'
+    local RAW_CONTENT_DIGEST
+    RAW_CONTENT_DIGEST="$(printf '%s' "${CONTENT}" | openssl dgst -sha256 -binary | openssl base64 -A)"
+    local CONTENT_DIGEST="sha-256=:${RAW_CONTENT_DIGEST}:"
 
-        # correct content digest
-        run_test \
-            "Content Digest - correct" \
-            "${success_code}" \
-            -H "Content-Type: application/json" \
-            -H "approov-token: $(<"${TOKDIR}/approov_token_valid")" \
-            -H "Content-Digest: ${CONTENT_DIGEST}" \
-            -d "${CONTENT}" \
-            "${BASE_URL}/content-digest"
+    # correct content digest
+    run_test \
+        "Content Digest - correct" \
+        "${success_code}" \
+        -H "Content-Type: application/json" \
+        -H "approov-token: $(<"${TOKDIR}/approov_token_valid")" \
+        -H "Content-Digest: ${CONTENT_DIGEST}" \
+        -d "${CONTENT}" \
+        "${BASE_URL}/content-digest"
 
 
-        # invalid content digest
-        local INVALID_CONTENT_DIGEST="sha-256=:invalidcontentdigestvalue:"
-        run_test \
-            "Content Digest - invalid content-digest" \
-            "${failure_code}" \
-            -H "Content-Type: application/json" \
-            -H "approov-token: $(<"${TOKDIR}/approov_token_valid")" \
-            -H "Content-Digest: ${INVALID_CONTENT_DIGEST}" \
-            -d "${CONTENT}" \
-            "${BASE_URL}/content-digest"
+    # invalid content digest
+    local INVALID_CONTENT_DIGEST="sha-256=:invalidcontentdigestvalue:"
+    run_test \
+        "Content Digest - invalid content-digest" \
+        "${failure_code}" \
+        -H "Content-Type: application/json" \
+        -H "approov-token: $(<"${TOKDIR}/approov_token_valid")" \
+        -H "Content-Digest: ${INVALID_CONTENT_DIGEST}" \
+        -d "${CONTENT}" \
+        "${BASE_URL}/content-digest"
 
-        #missig content digest
-        run_test \
-            "Content Digest - missing content-digest" \
-            "${failure_code}" \
-            -H "Content-Type: application/json" \
-            -H "approov-token: $(<"${TOKDIR}/approov_token_valid")" \
-            -d "${CONTENT}" \
-            "${BASE_URL}/content-digest"
+    #missig content digest
+    run_test \
+        "Content Digest - missing content-digest" \
+        "${failure_code}" \
+        -H "Content-Type: application/json" \
+        -H "approov-token: $(<"${TOKDIR}/approov_token_valid")" \
+        -d "${CONTENT}" \
+        "${BASE_URL}/content-digest"
 
 
     # 5 Message Signing
@@ -770,31 +784,31 @@ package_test() {
         "${BASE_URL}/message-signing"
 
     #unsupported algorithm
-        local SIG_PARAMS='("@method" "approov-token");alg="ecdsa-p384-sha384";created='"${CREATED}"';expires='"${EXPIRES}"
+    local SIG_PARAMS='("@method" "approov-token");alg="ecdsa-p384-sha384";created='"${CREATED}"';expires='"${EXPIRES}"
 
-        local SIG_BASE
-        SIG_BASE="\"@method\": GET
-    \"approov-token\": ${TOKEN_VAL}
-    \"@signature-params\": ${SIG_PARAMS}"
+    local SIG_BASE
+    SIG_BASE="\"@method\": GET
+\"approov-token\": ${TOKEN_VAL}
+\"@signature-params\": ${SIG_PARAMS}"
 
-        local RAW_SIG
-        RAW_SIG="$(printf '%s' "${SIG_BASE}" \
-            | openssl dgst -sha256 -sign "${TOKDIR}/private_key.pem" \
-            | openssl asn1parse -inform DER \
-            | awk -F: '/INTEGER/ { h = $NF; while (length(h) < 64) h = "0" h; printf "%s", substr(h, length(h) - 63) }' \
-            | xxd -r -p \
-            | openssl base64 -A)"
+    local RAW_SIG
+    RAW_SIG="$(printf '%s' "${SIG_BASE}" \
+        | openssl dgst -sha256 -sign "${TOKDIR}/private_key.pem" \
+        | openssl asn1parse -inform DER \
+        | awk -F: '/INTEGER/ { h = $NF; while (length(h) < 64) h = "0" h; printf "%s", substr(h, length(h) - 63) }' \
+        | xxd -r -p \
+        | openssl base64 -A)"
 
-        local SIGNATURE_INPUT="install=${SIG_PARAMS}"
-        local SIG_VAL="install=:${RAW_SIG}:"
+    local SIGNATURE_INPUT="install=${SIG_PARAMS}"
+    local SIG_VAL="install=:${RAW_SIG}:"
 
-        run_test \
-            "Message Signing - unsupported alghorithm" \
-            "${failure_code}" \
-            -H "approov-token: ${TOKEN_VAL}" \
-            -H "Signature: ${SIG_VAL}" \
-            -H "Signature-Input: ${SIGNATURE_INPUT}" \
-            "${BASE_URL}/message-signing"
+    run_test \
+        "Message Signing - unsupported alghorithm" \
+        "${failure_code}" \
+        -H "approov-token: ${TOKEN_VAL}" \
+        -H "Signature: ${SIG_VAL}" \
+        -H "Signature-Input: ${SIGNATURE_INPUT}" \
+        "${BASE_URL}/message-signing"
 
     # Expired signature timestamp
     local EXPIRES_exp="1744292751"
@@ -857,73 +871,80 @@ package_test() {
     #6 Account Message Signing
     # preperation
     kid=$(jq -r '."apis"."example.com"."kid"' approov-config.json)
-    kid=""
     if [[ $kid == "" ]]; then
         echo "Account Message Signing - you can test account signing only with differnt key sets, please select option number 2 or 3 in the main menu to add a key set and run the test."
        	echo
         echo "Full request and response details are saved in:"
         echo "  ${LOGFILE}"
         return 0
-    fi
 
-    id="50"
-    if [[ -z "$kid" ]]; then
-    selected_key=$(jq -c --arg id "$id" '[.passJWKS.keys[] | select(.kid == $id)][0]' approov-config.json)
-    key=$(echo "$selected_key" | jq -r '.k')
+    elif [[ $alg != "HS256" || $alg != "HS384" || $alg != "HS512" ]]; then
+        echo "Account Message Signing - does support only these alg ("HS256" "HS384" "HS512") "
+       	echo
+        echo "Full request and response details are saved in:"
+        echo "  ${LOGFILE}"
+        return 0
     fi
+    echo "keyset: $keyset"
+    selected_pass_key=$(jq -c --arg id "$keyset" '[.passJWKS.keys[] | select(.kid == $id)][0]' approov-config.json)
+    selected_fail_key=$(jq -c --arg id "$keyset" '[.failJWKS.keys[] | select(.kid == $id)][0]' approov-config.json)
+    pass_key=$(echo "$selected_pass_key" | jq -r '.k')
+    fail_key=$(echo "$selected_fail_key" | jq -r '.k')
 
-    echo "Selected k: $key"
-    echo "Selected key: $selected_key"
+    echo "Selected pass k: $pass_key"
+    echo "Selected fail k: $fail_key"
+
+    raw_secret=$(approov secret -messageSigningKey get-base64 | tail -n 1)
+    secret_hex=$(b64url_decode "$raw_secret" | xxd -p | tr -d '\n')
+    did="ExampleApproovTokenDID=="
 
     # creating a json config file
-    alg
-    mskid
+    local EXPIRES="1999999999"
+    mskid=$(approov secret -messageSigningKey get-raw | awk '{print $3}')
 
     jq -n \
-      --arg alg "HS256" \
+      --arg alg "$alg" \
       --arg typ "JWT" \
-      --arg kid "22" \
-      --arg mskid "123" \
-      --argjson exp 1999999999 \
+      --arg kid "$kid" \
+      --arg mskid "$mskid" \
+      --argjson exp $EXPIRES \
       --arg ip "1.2.3.4" \
-      --arg did "ExampleApproovTokenDID==" \
-      '{header: {alg: $alg, typ: $typ, kid: $kid, mskid: $mskid}, payload: {exp: $exp, ip: $ip, did: $did}}' > .config/account_message_signing.json
-      current="$(approov keyset -list | awk '{print $1}' | tail -n 1)"
+      --arg did "$did" \
+      '{header: {alg: $alg, typ: $typ, kid: $kid}, payload: {aud: "", exp: $exp, ip: $ip, did: $did, mskid: $mskid}}' > .config/account_message_signing.json
+
+    config=".config/account_message_signing.json"
+    header_b64=$(printf '%s' "$(jq -c '.header' "$config")" | base64url)
+    payload_b64=$(printf '%s' "$(jq -c '.payload' "$config")" | base64url)
+
+    k_hex=$(b64url_decode "$did" \
+        | openssl dgst -sha512 -mac HMAC -macopt hexkey:"$secret_hex" -binary \
+        | xxd -p | tr -d '\n')
+
+    unsigned_token="${header_b64}.${payload_b64}"
+
+    pass_hex=$(b64url_decode "$pass_key" | xxd -p | tr -d '\n')
+    fail_hex=$(b64url_decode "$fail_key" | xxd -p | tr -d '\n')
+
+    signature_b64_valid=$(printf '%s' "$unsigned_token" | openssl dgst -sha256 -mac HMAC -macopt hexkey:"$pass_hex" -binary | base64url)
+    signature_b64_invalid=$(printf '%s' "$unsigned_token" | openssl dgst -sha256 -mac HMAC -macopt hexkey:"$fail_hex" -binary | base64url)
+
+
+    jwt_valid="${unsigned_token}.${signature_b64_valid}"
+    jwt_invalid="${unsigned_token}.${signature_b64_invalid}"
+
+    printf '%s\n' "$jwt_valid" > .config/approov_accmsg_token_valid
+    printf '%s\n' "$jwt_invalid" > .config/approov_accmsg_token_invalid
 
 
 
-
-
-
-
-
-
-
-
-
-
-    # inject mskid into header
-    raw_key=$(approov secret -messageSigningKey get-raw | tail -n 1)
-    not_raw_key=$(approov secret -messageSigningKey get-base64 | tail -n 1)
-    printf '%s\n' "${raw_key}" > "${TOKDIR}/account_message_key.txt"
-    key_id=$(approov secret -messageSigningKey get-raw | awk '{print $3}')
-    # read existed token
-    jwt=$(tr -d '[:space:]' < "${TOKDIR}/approov_token_valid")
-    IFS='.' read -r old_header payload old_sig <<< "$jwt"
-    # decode header and inject "mskid": key_id
-    new_header=$(b64url_decode "$old_header" | jq -c --arg mskid "${key_id}" '. + {"mskid": $mskid}')
-    # re-encode header and combine with existing payload
-    encoded_header=$(printf '%s' "$new_header" | b64url_encode)
-    unsigned_token="${encoded_header}.${payload}"
-    # re-sign with HS512 and overwrite the file
-    new_sig=$(printf '%s' "$unsigned_token" | openssl dgst -sha512 -hmac "$raw_key" -binary | b64url_encode)
-    printf '%s\n' "${unsigned_token}.${new_sig}" > "${TOKDIR}/approov_accmsg_token_valid"
-
-    # Set up timestamps and build the canonical signature base string
+# Set up timestamps and build the canonical signature base string
     local CREATED="1744292750"
-    local EXPIRES="1999999999"
     local TOKEN_VAL
     TOKEN_VAL="$(<"${TOKDIR}/approov_accmsg_token_valid")"
+
+    raw_secret=$(approov secret -messageSigningKey get-raw | tail -n 1)
+
+    printf '%s' "$raw_secret" | xxd -p > "${TOKDIR}/account_message_key"
 
     # valid GET request with @method
     local SIG_PARAMS='("@method" "approov-token");alg="hmac-sha256";created='"${CREATED}"';expires='"${EXPIRES}"
@@ -933,21 +954,21 @@ package_test() {
 \"approov-token\": ${TOKEN_VAL}
 \"@signature-params\": ${SIG_PARAMS}"
 
+
+    
     local RAW_SIG
     RAW_SIG="$(printf '%s' "${SIG_BASE}" \
-        | openssl dgst -sha512 -hmac "$(cat "${TOKDIR}/account_message_key.txt")" -binary \
-        | openssl base64 -A \
-        | tr '+/' '-_' \
-        | tr -d '=')"
-
-
+        | openssl dgst -sha256 -mac HMAC -macopt hexkey:"$k_hex" -binary \
+        | openssl base64 -A)"
+    
+    
     local SIGNATURE_INPUT="account=${SIG_PARAMS}"
     local SIG_VAL="account=:${RAW_SIG}:"
-
+    
     run_test \
         "Account Message Signing - minimal components valid" \
         "${success_code}" \
-        -H "approov-token: ${TOKEN_VAL}" \
+        -H "Approov-Token: ${TOKEN_VAL}" \
         -H "Signature: ${SIG_VAL}" \
         -H "Signature-Input: ${SIGNATURE_INPUT}" \
         "${BASE_URL}/account-message-signing"
@@ -958,10 +979,5 @@ package_test() {
 	echo "  ${LOGFILE}"
 
 }
-
-
-
-
-
 
 main "$@"
