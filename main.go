@@ -75,7 +75,8 @@ func startServer() {
 	policy.AddRoute("GET", "/account-message-signing", approov.EndpointPolicy{RequireAccountSigning: true})
 
 	// output errors
-	approov.EnableOutputError()
+	// approov.EnableOutputError()
+	// approov.AnnotateModeEnable()
 
 	log.Println("Server listening on http://localhost:" + httpPort)
 

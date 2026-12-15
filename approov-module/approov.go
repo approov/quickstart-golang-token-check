@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"math/big"
 	"net/http"
 	"os"
@@ -108,6 +109,16 @@ type Route struct {
 	Path   string
 }
 
+// approov-result header structure
+type ApproovResult struct {
+	TokenResult                 string         `json:"tokenResult"`                 // PASS || ERROR
+	TokenVerification           map[string]any `json:"tokenVerification"`           // []string || null
+	BindnigResult               string         `json:"bindingResult"`               // PASS || ERROR
+	AccountMessageSigningResult string         `json:"accountMessageSigningResult"` // PASS || ERROR
+	InstallMessageSigningResult string         `json:"installMessageSigningResult"` // PASS || ERROR
+	ContentDigest               string         `json:"contentDigest"`               // PASS || ERROR
+}
+
 var WriteError bool = false
 var AnnotateMode bool = false
 
@@ -116,10 +127,22 @@ func MiddlewareGIN(config ApproovConfig, sm *SecurityManager) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		//get policy
 		policy := sm.GetPolicy(c.Request.Method, c.Request.URL.Path)
-		// normalize the request into a UniversalRequest
+		var approov_result *ApproovResult
+		if AnnotateMode {
+			approov_result = &ApproovResult{TokenResult: "NOT_REQUIRED",
+				TokenVerification:           nil,
+				BindnigResult:               "NOT_REQUIRED",
+				AccountMessageSigningResult: "NOT_REQUIRED",
+				InstallMessageSigningResult: "NOT_REQUIRED",
+				ContentDigest:               "NOT_REQUIRED"}
+		}
 
 		// if public skip approov verification
 		if policy.Public {
+			if AnnotateMode {
+				approov_result_bytes, _ := json.Marshal(approov_result)
+				c.Request.Header.Add("approov-result", base64.StdEncoding.EncodeToString(approov_result_bytes))
+			}
 			c.Next()
 			return
 		}
@@ -127,59 +150,138 @@ func MiddlewareGIN(config ApproovConfig, sm *SecurityManager) gin.HandlerFunc {
 		tokenStr := c.GetHeader("Approov-Token")
 
 		claims, err := verifyApproovToken(tokenStr, config, time.Now().UTC())
+		if AnnotateMode {
+			approov_result.TokenResult = "PASS"
+			approov_result.TokenVerification = claims
+		}
 		if err != nil {
 			if OutputError {
-				if err == fmt.Errorf("FAILKEY") {
-					fmt.Println("Was used Fail Key, token: ", tokenStr)
-				} else {
-					fmt.Printf("Approov token verification failed: %v\n", err)
-				}
+				fmt.Printf("Approov token verification failed: %v\n", err)
 			}
-			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "Unauthorized"})
-			return
+			if AnnotateMode {
+				approov_result := ApproovResult{
+					TokenResult:                 err.Error(),
+					TokenVerification:           claims,
+					BindnigResult:               "SKIPPED",
+					AccountMessageSigningResult: "SKIPPED",
+					InstallMessageSigningResult: "SKIPPED",
+					ContentDigest:               "SKIPPED",
+				}
+				if "FAIL" != err.Error() {
+					approov_result_bytes, _ := json.Marshal(approov_result)
+					c.Request.Header.Add("approov-result", base64.StdEncoding.EncodeToString(approov_result_bytes))
+					c.Next()
+					return
+				}
+			} else {
+				// create a json response with the error message
+				c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "Unauthorized"})
+				return
+			}
+
 		}
 		norm_r := TransformRequestGIN(c)
 		if len(policy.BindingHeaders) > 0 {
-			if ok, err := VerifyBinding(claims, norm_r, policy.BindingHeaders); !ok {
-				c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "Unauthorized"})
+			ok, err := VerifyBinding(claims, norm_r, policy.BindingHeaders)
+			if AnnotateMode {
+				approov_result.BindnigResult = "PASS"
+			}
+			if !ok {
 				if OutputError {
 					fmt.Printf("Approov token verification failed: %v\n", err)
 				}
-				return
+				if AnnotateMode {
+					approov_result.BindnigResult = err.Error()
+					if "FAIL" != err.Error() {
+						approov_result_bytes, _ := json.Marshal(approov_result)
+						c.Request.Header.Add("approov-result", base64.StdEncoding.EncodeToString(approov_result_bytes))
+						c.Next()
+						return
+					}
+				} else {
+					// create a json response with the error message
+					c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "Unauthorized"})
+					return
+				}
 			}
 		}
 		if policy.RequireInstallSigning {
-			a, err := VerifyMessageSigning(claims, norm_r, policy.InstallSigningLabel)
-			if !a {
-				c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "Unauthorized"})
+			ok, err := VerifyMessageSigning(claims, norm_r, policy.InstallSigningLabel)
+			if AnnotateMode {
+				approov_result.InstallMessageSigningResult = "PASS"
+			}
+			if !ok {
 				if OutputError {
 					fmt.Printf("Approov token verification failed: %v\n", err)
 				}
-				return
+				if AnnotateMode {
+					approov_result.InstallMessageSigningResult = err.Error()
+					if "FAIL" != err.Error() {
+						approov_result_bytes, _ := json.Marshal(approov_result)
+						c.Request.Header.Add("approov-result", base64.StdEncoding.EncodeToString(approov_result_bytes))
+						c.Next()
+						return
+					}
+				} else {
+					// create a json response with the error message
+					c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "Unauthorized"})
+					return
+				}
 			}
 		}
 		if policy.RequireAccountSigning {
-			a, err := VerifyAccountMessageSigning(claims, norm_r, policy.AccountSigningLabel)
-			if !a {
-				c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "Unauthorized"})
+			ok, err := VerifyAccountMessageSigning(claims, norm_r, policy.AccountSigningLabel)
+			if AnnotateMode {
+				approov_result.AccountMessageSigningResult = "PASS"
+			}
+			if !ok {
 				if OutputError {
-					fmt.Printf("Approov Account Message Signing verification failed: %v\n", err)
+					fmt.Printf("Approov token verification failed: %v\n", err)
 				}
-				return
+				if AnnotateMode {
+					approov_result.AccountMessageSigningResult = err.Error()
+					if "FAIL" != err.Error() {
+						approov_result_bytes, _ := json.Marshal(approov_result)
+						c.Request.Header.Add("approov-result", base64.StdEncoding.EncodeToString(approov_result_bytes))
+						c.Next()
+						return
+					}
+				} else {
+					// create a json response with the error message
+					c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "Unauthorized"})
+					return
+				}
 			}
 		}
 
 		if policy.ContentDigest {
 			ok, err := ContentDigestMatch(norm_r)
+			if AnnotateMode {
+				approov_result.ContentDigest = "PASS"
+			}
 			if !ok {
-				c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "Unauthorized"})
 				if OutputError {
 					fmt.Printf("Approov token verification failed: %v\n", err)
 				}
-				return
+				if AnnotateMode {
+					approov_result.ContentDigest = err.Error()
+					if "FAIL" != err.Error() {
+						approov_result_bytes, _ := json.Marshal(approov_result)
+						c.Request.Header.Add("approov-result", base64.StdEncoding.EncodeToString(approov_result_bytes))
+						c.Next()
+						return
+					}
+				} else {
+					// create a json response with the error message
+					c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "Unauthorized"})
+					return
+				}
 			}
 		}
-
+		if AnnotateMode {
+			approov_result_bytes, _ := json.Marshal(approov_result)
+			c.Request.Header.Add("approov-result", base64.StdEncoding.EncodeToString(approov_result_bytes))
+		}
 		c.Next()
 	}
 }
@@ -191,7 +293,6 @@ func TransformRequestGIN(r *gin.Context) *UniversalRequest {
 	r.Request.Body = io.NopCloser(bytes.NewBuffer(bodyBytes))
 	if err != nil {
 		bodyBytes = []byte{} // If reading fails, set bodyBytes to an empty slice
-		fmt.Printf("Failed to read request body: %v\n", err)
 	}
 	headers_transform := make(map[string][]string)
 	for key, values := range r.Request.Header {
@@ -263,78 +364,181 @@ func Middleware(config ApproovConfig, sm *SecurityManager) func(http.Handler) ht
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			// check if the approov token in the request header is valid
 			policy := sm.GetPolicy(r.Method, r.URL.Path)
+			var approov_result *ApproovResult
+			if AnnotateMode {
+				approov_result = &ApproovResult{TokenResult: "NOT_REQUIRED",
+					TokenVerification:           nil,
+					BindnigResult:               "NOT_REQUIRED",
+					AccountMessageSigningResult: "NOT_REQUIRED",
+					InstallMessageSigningResult: "NOT_REQUIRED",
+					ContentDigest:               "NOT_REQUIRED"}
+			}
 			if policy.Public {
+				if AnnotateMode {
+					approov_result_bytes, _ := json.Marshal(approov_result)
+					r.Header.Add("approov-result", base64.StdEncoding.EncodeToString(approov_result_bytes))
+				}
 				// if the endpoint is public, skip the approov token verification
 				next.ServeHTTP(w, r)
 				return
 			}
 			// transform the request into a UniversalRequest
-
 			tokenStr := r.Header.Get("Approov-Token")
 			// check if token valid
 			claims, err := verifyApproovToken(tokenStr, config, time.Now().UTC())
+			if AnnotateMode {
+				approov_result.TokenResult = "PASS"
+				approov_result.TokenVerification = claims
+			}
 			if err != nil {
 				// log the error
-				w.Header().Set("Content-Type", "application/json")
-				// create a json response with the error message
-				w.WriteHeader(http.StatusUnauthorized)
-
 				if OutputError {
-					fmt.Printf("type of err: %T\n", err)
-					if err == nil {
-						fmt.Println("Was used Fail Key, token: ", tokenStr)
-					} else {
-						fmt.Printf("Approov token verification failed: %v\n", err)
+					log.Printf("Approov token verification failed: %v\n", err)
+				}
+				if AnnotateMode {
+					approov_result = &ApproovResult{
+						TokenResult:                 err.Error(),
+						TokenVerification:           claims,
+						BindnigResult:               "SKIPPED",
+						AccountMessageSigningResult: "SKIPPED",
+						InstallMessageSigningResult: "SKIPPED",
+						ContentDigest:               "SKIPPED",
 					}
+					if "FAIL" != err.Error() {
+						approov_result_bytes, _ := json.Marshal(approov_result)
+						r.Header.Add("approov-result", base64.StdEncoding.EncodeToString(approov_result_bytes))
+						next.ServeHTTP(w, r)
+						return
+					}
+				} else {
+					// create a json response with the error message
+					w.Header().Set("Content-Type", "application/json")
+					w.WriteHeader(http.StatusUnauthorized)
+					return
 				}
 
-				return
 			}
 			norm_r := TransformRequest(r)
 			//check token-binding
 			if len(policy.BindingHeaders) > 0 {
-				if ok, err := VerifyBinding(claims, norm_r, policy.BindingHeaders); !ok {
-					w.WriteHeader(http.StatusUnauthorized)
+				ok, err := VerifyBinding(claims, norm_r, policy.BindingHeaders)
+				if AnnotateMode {
+					approov_result.BindnigResult = "PASS"
+				}
+				if !ok {
+					// log the error
 					if OutputError {
-						fmt.Printf("Approov Token-Binding verification failed: %v\n", err)
+						log.Printf("Approov token binding failed: %v\n", err)
 					}
-					return
+					if AnnotateMode {
+						approov_result.BindnigResult = err.Error()
+						approov_result.AccountMessageSigningResult = "SKIPPED"
+						approov_result.InstallMessageSigningResult = "SKIPPED"
+						approov_result.ContentDigest = "SKIPPED"
+						if "FAIL" != err.Error() {
+							approov_result_bytes, _ := json.Marshal(approov_result)
+							r.Header.Add("approov-result", base64.StdEncoding.EncodeToString(approov_result_bytes))
+							next.ServeHTTP(w, r)
+							return
+						}
+					} else {
+						// create a json response with the error message
+						w.Header().Set("Content-Type", "application/json")
+						w.WriteHeader(http.StatusUnauthorized)
+						return
+					}
 				}
 			}
 			// check the message signing
 			if policy.RequireInstallSigning {
-				a, err := VerifyMessageSigning(claims, norm_r, policy.InstallSigningLabel)
-				if !a {
-					w.WriteHeader(http.StatusUnauthorized)
+				ok, err := VerifyMessageSigning(claims, norm_r, policy.InstallSigningLabel)
+				if AnnotateMode {
+					approov_result.InstallMessageSigningResult = "PASS"
+				}
+				if !ok {
+					// log the error
 					if OutputError {
-						fmt.Printf("Approov Install Message Signing verification failed: %v\n", err)
+						log.Printf("Approov Install Message Signing verification failed: %v\n", err)
 					}
-					return
+					if AnnotateMode {
+						approov_result.InstallMessageSigningResult = err.Error()
+						approov_result.AccountMessageSigningResult = "SKIPPED"
+						approov_result.ContentDigest = "SKIPPED"
+						if "FAIL" != err.Error() {
+							approov_result_bytes, _ := json.Marshal(approov_result)
+							r.Header.Add("approov-result", base64.StdEncoding.EncodeToString(approov_result_bytes))
+							next.ServeHTTP(w, r)
+							return
+						}
+					} else {
+						// create a json response with the error message
+						w.Header().Set("Content-Type", "application/json")
+						w.WriteHeader(http.StatusUnauthorized)
+						return
+					}
 				}
 			}
 			// account signature
+
 			if policy.RequireAccountSigning {
-				a, err := VerifyAccountMessageSigning(claims, norm_r, policy.AccountSigningLabel)
-				if !a {
-					w.WriteHeader(http.StatusUnauthorized)
+				ok, err := VerifyAccountMessageSigning(claims, norm_r, policy.AccountSigningLabel)
+				if AnnotateMode {
+					approov_result.AccountMessageSigningResult = "PASS"
+				}
+				if !ok {
+					// log the error
 					if OutputError {
-						fmt.Printf("Approov Account Message Signing verification failed: %v\n", err)
+						log.Printf("Approov Account Message Signing verification failed: %v\n", err)
 					}
-					return
+					if AnnotateMode {
+						approov_result.AccountMessageSigningResult = err.Error()
+						approov_result.ContentDigest = "SKIPPED"
+						if "FAIL" != err.Error() {
+							approov_result_bytes, _ := json.Marshal(approov_result)
+							r.Header.Add("approov-result", base64.StdEncoding.EncodeToString(approov_result_bytes))
+							next.ServeHTTP(w, r)
+							return
+						}
+					} else {
+						// create a json response with the error message
+						w.Header().Set("Content-Type", "application/json")
+						w.WriteHeader(http.StatusUnauthorized)
+						return
+					}
 				}
 			}
 			// check the content digest
 			if policy.ContentDigest {
 				ok, err := ContentDigestMatch(norm_r)
+				if AnnotateMode {
+					approov_result.ContentDigest = "PASS"
+				}
 				if !ok {
-					w.WriteHeader(http.StatusUnauthorized)
+					// log the error
 					if OutputError {
-						fmt.Printf("Approov token verification failed: %v\n", err)
+						log.Printf("Content-Digest verification failed: %v\n", err)
 					}
-					return
+					if AnnotateMode {
+						approov_result.ContentDigest = err.Error()
+						if "FAIL" != err.Error() {
+							approov_result_bytes, _ := json.Marshal(approov_result)
+							r.Header.Add("approov-result", base64.StdEncoding.EncodeToString(approov_result_bytes))
+							next.ServeHTTP(w, r)
+							return
+						}
+					} else {
+						// create a json response with the error message
+						w.Header().Set("Content-Type", "application/json")
+						w.WriteHeader(http.StatusUnauthorized)
+						return
+					}
 				}
 			}
 			// continue the handler chain
+			if AnnotateMode {
+				approov_result_bytes, _ := json.Marshal(approov_result)
+				r.Header.Add("approov-result", base64.StdEncoding.EncodeToString(approov_result_bytes))
+			}
 			next.ServeHTTP(w, r)
 		})
 	}
@@ -360,6 +564,7 @@ func EnableOutputError() {
 }
 
 func AnnotateModeEnable() {
+	log.Println("Annotation mode is ON")
 	AnnotateMode = true
 }
 
@@ -683,6 +888,8 @@ func verifyEncApproovToken(token *jose.JSONWebEncryption, config ApproovConfig, 
 	if err := validateExpiration(claims, now); err != nil {
 		return nil, err
 	}
+	claims["alg"] = token.Header.Algorithm
+	claims["kid"] = token.Header.KeyID
 	return claims, nil
 }
 
@@ -748,6 +955,8 @@ func verifyApproovToken(reqToken string, config ApproovConfig, now time.Time) (m
 	if err := validateExpiration(claims, now); err != nil {
 		return nil, err
 	}
+	claims["alg"] = header.Algorithm
+	claims["kid"] = header.KeyID
 	return claims, nil
 }
 
@@ -1135,4 +1344,24 @@ func VerifyMessageSigning(claims map[string]any, r *UniversalRequest, label stri
 		return false, fmt.Errorf("signature does not match the request")
 	}
 	return true, nil
+}
+
+func InitErrors() {
+	// token errors
+	errors.New("FAIL")
+	errors.New("INVALID_SIG")
+	errors.New("INVALID_ALG")
+	errors.New("EXPIRED")
+	errors.New("NO_KID")
+	// token binding
+	errors.New("MISSING_CLAIM")
+	errors.New("INVALID")
+	errors.New("NOT_CHECKED")
+	// MESSAGE SIGNING
+	errors.New("MISSING_IPK")
+	errors.New("MALFORMED_HEADERS")
+	errors.New("SIGNATURE_MISSING")
+	errors.New("EXPIRED")
+	errors.New("INVALID")
+
 }
