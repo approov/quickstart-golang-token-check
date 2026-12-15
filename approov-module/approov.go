@@ -24,20 +24,14 @@ import (
 	"github.com/go-jose/go-jose/v3"
 )
 
-// what i need to extract from the config file
-//
-//	type Config struct {
-//		ArcEncodingSecret string `json:"arcEncodingSecret"`
-//		DefaultPassJWKS   JWKS   `json:"defaultPassJWKS"`
-//	}
-//
-// new config file
-
+// account message signing secret
 var AccountSigningSecret []byte = nil
 
+// approov config file with keys
 type ApproovConfig struct {
 	DefaultPassJWKS JWKS           `json:"defaultPassJWKS"`
 	PassJWKS        JWKS           `json:"passJWKS"`
+	FailJWKS        JWKS           `json: failJWKS`
 	Apis            map[string]API `json:"apis"`
 }
 
@@ -50,6 +44,7 @@ type JWKS struct {
 	Keys []JWK `json:"keys"`
 }
 
+// all possible alg
 type JWK struct {
 	Kty string `json:"kty"`
 	Kid string `json:"kid,omitempty"`
@@ -63,19 +58,7 @@ type JWK struct {
 	E   string `json:"e,omitempty"`   // RS256, RS384, RS512, PS256, PS384, PS512
 }
 
-// extract the key
-// type secret struct {
-// 	K string `json:"k"`
-// }
-
-//
-
 var OutputError bool = false
-
-// extract the key's info
-// type JWKS struct {
-// 	Keys []secret `json:"keys"`
-// }
 
 type UniversalRequest struct {
 	Method    string
@@ -134,7 +117,7 @@ func MiddlewareGIN(config ApproovConfig, sm *SecurityManager) gin.HandlerFunc {
 		//get policy
 		policy := sm.GetPolicy(c.Request.Method, c.Request.URL.Path)
 		// normalize the request into a UniversalRequest
-		norm_r := TransformRequestGIN(c)
+
 		// if public skip approov verification
 		if policy.Public {
 			c.Next()
@@ -145,12 +128,20 @@ func MiddlewareGIN(config ApproovConfig, sm *SecurityManager) gin.HandlerFunc {
 
 		claims, err := verifyApproovToken(tokenStr, config, time.Now().UTC())
 		if err != nil {
-			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": err.Error()})
+			if OutputError {
+				if err == fmt.Errorf("FAILKEY") {
+					fmt.Println("Was used Fail Key, token: ", tokenStr)
+				} else {
+					fmt.Printf("Approov token verification failed: %v\n", err)
+				}
+			}
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "Unauthorized"})
 			return
 		}
+		norm_r := TransformRequestGIN(c)
 		if len(policy.BindingHeaders) > 0 {
 			if ok, err := VerifyBinding(claims, norm_r, policy.BindingHeaders); !ok {
-				c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": err.Error()})
+				c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "Unauthorized"})
 				if OutputError {
 					fmt.Printf("Approov token verification failed: %v\n", err)
 				}
@@ -160,17 +151,28 @@ func MiddlewareGIN(config ApproovConfig, sm *SecurityManager) gin.HandlerFunc {
 		if policy.RequireInstallSigning {
 			a, err := VerifyMessageSigning(claims, norm_r, policy.InstallSigningLabel)
 			if !a {
-				c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": err.Error()})
+				c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "Unauthorized"})
 				if OutputError {
 					fmt.Printf("Approov token verification failed: %v\n", err)
 				}
 				return
 			}
 		}
+		if policy.RequireAccountSigning {
+			a, err := VerifyAccountMessageSigning(claims, norm_r, policy.AccountSigningLabel)
+			if !a {
+				c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "Unauthorized"})
+				if OutputError {
+					fmt.Printf("Approov Account Message Signing verification failed: %v\n", err)
+				}
+				return
+			}
+		}
+
 		if policy.ContentDigest {
 			ok, err := ContentDigestMatch(norm_r)
 			if !ok {
-				c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": err.Error()})
+				c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "Unauthorized"})
 				if OutputError {
 					fmt.Printf("Approov token verification failed: %v\n", err)
 				}
@@ -267,7 +269,7 @@ func Middleware(config ApproovConfig, sm *SecurityManager) func(http.Handler) ht
 				return
 			}
 			// transform the request into a UniversalRequest
-			norm_r := TransformRequest(r)
+
 			tokenStr := r.Header.Get("Approov-Token")
 			// check if token valid
 			claims, err := verifyApproovToken(tokenStr, config, time.Now().UTC())
@@ -276,13 +278,19 @@ func Middleware(config ApproovConfig, sm *SecurityManager) func(http.Handler) ht
 				w.Header().Set("Content-Type", "application/json")
 				// create a json response with the error message
 				w.WriteHeader(http.StatusUnauthorized)
-				json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+
 				if OutputError {
-					fmt.Printf("Approov token verification failed: %v\n", err)
+					fmt.Printf("type of err: %T\n", err)
+					if err == nil {
+						fmt.Println("Was used Fail Key, token: ", tokenStr)
+					} else {
+						fmt.Printf("Approov token verification failed: %v\n", err)
+					}
 				}
 
 				return
 			}
+			norm_r := TransformRequest(r)
 			//check token-binding
 			if len(policy.BindingHeaders) > 0 {
 				if ok, err := VerifyBinding(claims, norm_r, policy.BindingHeaders); !ok {
@@ -403,7 +411,13 @@ func (sm *SecurityManager) AddMultipleRoutes(method string, paths []string, poli
 		if policy.RequireInstallSigning && policy.InstallSigningLabel == "" {
 			policy.InstallSigningLabel = "install"
 		}
-		route := Route{Method: m, Path: p}
+		if policy.RequireAccountSigning && (len(AccountSigningSecret) == 0) {
+			panic("approov: account signing is required but the account signing secret is not set, please add it")
+		}
+		if policy.RequireAccountSigning && policy.AccountSigningLabel == "" {
+			policy.AccountSigningLabel = "account"
+		}
+		route := Route{Method: m, Path: strings.ToLower(p)}
 		sm.routes[route] = policy
 
 	}
@@ -429,11 +443,14 @@ func (sm *SecurityManager) AddRoute(method string, path string, policy EndpointP
 	if policy.RequireInstallSigning && policy.InstallSigningLabel == "" {
 		policy.InstallSigningLabel = "install"
 	}
-	if policy.RequireAccountSigning && AccountSigningSecret == nil {
+	if policy.RequireAccountSigning && (len(AccountSigningSecret) == 0) {
 		panic("approov: account signing is required but the account signing secret is not set, please add it")
 	}
+	if policy.RequireAccountSigning && policy.AccountSigningLabel == "" {
+		policy.AccountSigningLabel = "account"
+	}
 	// create a route
-	route := Route{Method: m, Path: p}
+	route := Route{Method: m, Path: strings.ToLower(p)}
 	sm.routes[route] = policy
 }
 
@@ -569,13 +586,18 @@ func loadEnvFile(path string) (ApproovConfig, error) {
 
 }
 
-func findKeySet(config ApproovConfig, kid string, alg string) []JWK {
+func findKeySet(config ApproovConfig, kid string, alg string, passKey bool) []JWK {
 	var sets [][]JWK
-	if kid != "" {
-		sets = [][]JWK{config.PassJWKS.Keys, config.DefaultPassJWKS.Keys}
+	if passKey {
+		if kid != "" {
+			sets = [][]JWK{config.PassJWKS.Keys, config.DefaultPassJWKS.Keys}
+		} else {
+			sets = [][]JWK{config.DefaultPassJWKS.Keys}
+		}
 	} else {
-		sets = [][]JWK{config.DefaultPassJWKS.Keys}
+		sets = [][]JWK{config.FailJWKS.Keys}
 	}
+
 	var found []JWK
 	for _, keys := range sets {
 		for _, k := range keys {
@@ -610,16 +632,7 @@ func convertJWKToJOSEKey(k JWK) (*jose.JSONWebKey, error) {
 	}
 	return &key, nil
 }
-
-func verifyEncApproovToken(token *jose.JSONWebEncryption, config ApproovConfig, now time.Time) (map[string]any, error) {
-	if !allowedSigningAlgs[token.Header.Algorithm] {
-		return nil, fmt.Errorf("unsupported token signing algorithm: %v", token.Header.Algorithm)
-	}
-	candidates := findKeySet(config, token.Header.KeyID, token.Header.Algorithm)
-	if len(candidates) == 0 {
-		return nil, fmt.Errorf("no matching key found for kid: %v and alg: %v", token.Header.KeyID, token.Header.Algorithm)
-	}
-	var claims map[string]any
+func VerifyEncTokenSignature(candidates []JWK, token *jose.JSONWebEncryption) ([]byte, error) {
 	var payload []byte
 	for _, candidate := range candidates {
 		joseKey, err := convertJWKToJOSEKey(candidate)
@@ -629,14 +642,38 @@ func verifyEncApproovToken(token *jose.JSONWebEncryption, config ApproovConfig, 
 		}
 		payload, err = token.Decrypt(joseKey)
 
-		if err == nil {
-			break
-			// return nil, fmt.Errorf("token signature missmatch")
+		if err != nil {
+			return nil, fmt.Errorf("token signature: %v", err)
 		}
 	}
 	if payload == nil {
 		return nil, fmt.Errorf("token signature missmatch")
 	}
+	return payload, nil
+}
+
+func verifyEncApproovToken(token *jose.JSONWebEncryption, config ApproovConfig, now time.Time) (map[string]any, error) {
+	if !allowedSigningAlgs[token.Header.Algorithm] {
+		return nil, fmt.Errorf("unsupported token signing algorithm: %v", token.Header.Algorithm)
+	}
+	candidates := findKeySet(config, token.Header.KeyID, token.Header.Algorithm, true)
+	if len(candidates) == 0 {
+		return nil, fmt.Errorf("no matching key found for kid: %v and alg: %v", token.Header.KeyID, token.Header.Algorithm)
+	}
+	payload, err := VerifyEncTokenSignature(candidates, token)
+	if err != nil {
+		candidates := findKeySet(config, token.Header.KeyID, token.Header.Algorithm, false)
+		if len(candidates) == 0 {
+			return nil, fmt.Errorf("no matching key found for kid: %v and alg: %v", token.Header.KeyID, token.Header.Algorithm)
+		}
+		payload, err = VerifyEncTokenSignature(candidates, token)
+		if err != nil {
+			return nil, fmt.Errorf("token signature missmatch: %v", err)
+		}
+		return nil, fmt.Errorf("FAILKEY")
+	}
+	var claims map[string]any
+
 	dec := json.NewDecoder(bytes.NewReader(payload))
 	dec.UseNumber()
 	if err := dec.Decode(&claims); err != nil {
@@ -656,18 +693,21 @@ func verifyApproovToken(reqToken string, config ApproovConfig, now time.Time) (m
 	if rawToken == "" {
 		return nil, fmt.Errorf("token is missing in the request headers")
 	}
+
 	// check if token encrypted and verify it
 	if strings.Count(rawToken, ".") == 4 {
 		token, err := jose.ParseEncrypted(rawToken)
 		if err != nil {
 			return nil, fmt.Errorf("encrypted token: token is not a valid encrypted JWT: %w", err)
 		}
+		// verify the token
 		claims, err := verifyEncApproovToken(token, config, now)
 		if err != nil {
 			return nil, fmt.Errorf("encrypted token: failed to verify encrypted token: %w", err)
 		}
 		return claims, nil
 	}
+
 	token, err := jose.ParseSigned(rawToken)
 
 	if err != nil {
@@ -681,28 +721,24 @@ func verifyApproovToken(reqToken string, config ApproovConfig, now time.Time) (m
 	if !allowedSigningAlgs[alg] {
 		return nil, fmt.Errorf("unsupported token signing algorithm: %v", alg)
 	}
-	candidates := findKeySet(config, header.KeyID, alg)
+	candidates := findKeySet(config, header.KeyID, alg, true)
 	if len(candidates) == 0 {
 		return nil, fmt.Errorf("no matching key found for kid: %v and alg: %v", header.KeyID, alg)
 	}
-	var claims map[string]any
-	var payload []byte
-	for _, candidate := range candidates {
-		joseKey, err := convertJWKToJOSEKey(candidate)
 
-		if err != nil {
-			return nil, fmt.Errorf("failed to convert JWK to JOSE key: %w", err)
+	payload, err := VerifyTokenSignature(candidates, token)
+	if err != nil {
+		candidates := findKeySet(config, header.KeyID, alg, false)
+		if len(candidates) == 0 {
+			return nil, fmt.Errorf("no matching key found for kid: %v and alg: %v", header.KeyID, alg)
 		}
-		payload, err = token.Verify(joseKey)
-		fmt.Println("payload: ", string(payload), "err: ", err)
+		payload, err = VerifyTokenSignature(candidates, token)
 		if err != nil {
-			// break
-			return nil, fmt.Errorf("token signature missmatch")
+			return nil, fmt.Errorf("token signature missmatch: %v", err)
 		}
+		return nil, fmt.Errorf("FAILKEY")
 	}
-	if payload == nil {
-		return nil, fmt.Errorf("token signature missmatch")
-	}
+	var claims map[string]any
 	dec := json.NewDecoder(bytes.NewReader(payload))
 	dec.UseNumber()
 	if err := dec.Decode(&claims); err != nil {
@@ -712,78 +748,29 @@ func verifyApproovToken(reqToken string, config ApproovConfig, now time.Time) (m
 	if err := validateExpiration(claims, now); err != nil {
 		return nil, err
 	}
-
 	return claims, nil
 }
 
-// does token uses correct algorithm
-// alg, ok := header["alg"].(string)
-//	if !ok || alg != "HS256" {
-//		return nil, fmt.Errorf("token signing method mismatch")
-//	}
-//
-// // decode the token signature
-// signature, err := decodeBase64URL(parts[2])
-//
-//	if err != nil {
-//		return nil, fmt.Errorf("failed to decode token signature: %w", err)
-//	}
-//
-// // calculate expected signature
-// expected := hmacSHA256([]byte{}, parts[0]+"."+parts[1])
-// // compare
-//
-//	if !hmac.Equal(signature, expected) {
-//		return nil, fmt.Errorf("token signature mismatch")
-//	}
-//
-// // load the token payload
-// loadBytes, err := decodeBase64URL(parts[1])
-//
-//	if err != nil {
-//		return nil, fmt.Errorf("failed to decode token payload: %w", err)
-//	}
-//
-// claims, err := decodeJSONMap(loadBytes)
-//
-//	if err != nil {
-//		return nil, fmt.Errorf("failed to parse token payload: %w", err)
-//	}
-//
-// // validate the token expiration
-//
-//	if err := validateExpiration(claims, now); err != nil {
-//		return nil, err
-//	}
-//
-// return claims, nil
+func VerifyTokenSignature(candidates []JWK, token *jose.JSONWebSignature) ([]byte, error) {
+	var payload []byte
+	for _, candidate := range candidates {
+		joseKey, err := convertJWKToJOSEKey(candidate)
 
-// func decodeBase64URL(value string) ([]byte, error) {
-// 	trimmed := strings.TrimSpace(value)
-// 	if trimmed == "" {
-// 		return nil, fmt.Errorf("empty base64url value")
-// 	}
-// 	if padding := len(trimmed) % 4; padding != 0 {
-// 		trimmed += strings.Repeat("=", 4-padding)
-// 	}
-// 	return base64.URLEncoding.DecodeString(trimmed)
-// }
+		if err != nil {
+			return nil, fmt.Errorf("failed to convert JWK to JOSE key: %w", err)
+		}
+		payload, err = token.Verify(joseKey)
+		if err != nil {
+			// break
+			return nil, fmt.Errorf("token signature: %v", err)
+		}
+	}
+	if payload == nil {
+		return nil, fmt.Errorf("token signature missmatch")
+	}
+	return payload, nil
 
-// func decodeJSONMap(data []byte) (map[string]any, error) {
-// 	decoder := json.NewDecoder(bytes.NewReader(data))
-// 	decoder.UseNumber()
-// 	var payload map[string]any
-// 	if err := decoder.Decode(&payload); err != nil {
-// 		return nil, err
-// 	}
-// 	return payload, nil
-// }
-//
-// func hmacSHA256(secret []byte, message string) []byte {
-// 	h := hmac.New(sha256.New, secret)
-// 	_, _ = h.Write([]byte(message))
-// 	return h.Sum(nil)
-// }
+}
 
 func validateExpiration(claims map[string]any, now time.Time) error {
 	expValue, ok := claims["exp"]
@@ -812,26 +799,7 @@ func parseNumericClaim(value any) (int64, error) {
 	return n.Int64()
 }
 
-// check is base64secret url
-// func isBase64Url(s string) bool {
-// 	_, err := base64.RawURLEncoding.DecodeString(s)
-// 	return err == nil
-// }
-
-// translate base64url to base64
-// func Base64URLToBase64(urlStr string) (string, error) {
-// 	data, err := base64.RawURLEncoding.DecodeString(urlStr)
-// 	if err != nil {
-// 		data, err = base64.URLEncoding.DecodeString(urlStr)
-// 		if err != nil {
-// 			return "", err
-// 		}
-// 	}
-// 	return base64.StdEncoding.EncodeToString(data), nil
-// }
-
 // parse the ecdsa public key from base64
-
 func ParseECDSAPublicKey(base64Key string) (*ecdsa.PublicKey, error) {
 	// decode the base64 key
 	derBytes, err := base64.StdEncoding.DecodeString(base64Key)
@@ -853,14 +821,24 @@ func ParseECDSAPublicKey(base64Key string) (*ecdsa.PublicKey, error) {
 }
 
 // parse the signature and signature input headers into a map
-
-func parseDictionary(headerLines []string) map[string]string {
+func parseDictionary(headerLines []string, label string) map[string]string {
 	result := make(map[string]string)
+	var entries []string
 	// parse each line of the header
 	for _, line := range headerLines {
-		// RFC allows multiple entries separated by commas
+		// if request have multiple entries separated by commas
+		if strings.Contains(line, ",") {
+			combined_ms := strings.Split(line, ",")
+			for i := range combined_ms {
+				strings.TrimSpace(combined_ms[i])
+				if strings.Contains(strings.TrimSpace(combined_ms[i]), label) {
+					entries = splitHeaderEntries(combined_ms[i])
+				}
+			}
+		} else {
+			entries = splitHeaderEntries(line)
+		}
 
-		entries := splitHeaderEntries(line)
 		for _, entry := range entries {
 			entry = strings.TrimSpace(entry)
 			if entry == "" {
@@ -952,8 +930,8 @@ func splitHeaderEntries(s string) []string {
 // find signatures, and return ready to verify siganture input and signature bytes
 func FindSignature(r *UniversalRequest, targetLabelPrefix string) (*ResolvedSignature, error) {
 	// fetch signature and signature input
-	sigInputs := parseDictionary(r.Headers["signature-input"])
-	sigs := parseDictionary(r.Headers["signature"])
+	sigInputs := parseDictionary(r.Headers["signature-input"], targetLabelPrefix)
+	sigs := parseDictionary(r.Headers["signature"], targetLabelPrefix)
 
 	if len(sigInputs) == 0 || len(sigs) == 0 {
 		return nil, fmt.Errorf("missing Signature or Signature-Input headers")
@@ -1084,9 +1062,11 @@ func hs256(key, msg []byte) []byte {
 }
 
 func VerifyAccountMessageSigning(claims map[string]any, r *UniversalRequest, label string) (bool, error) {
-	// is key id in the approov token
+	// is message signing keu id in the approov token
 	mskid, ok := claims["mskid"].(string)
+	// get device id
 	raw_did, ok2 := claims["did"].(string)
+
 	did, err := mustB64(raw_did)
 	if !ok || !ok2 || err != nil {
 		return false, fmt.Errorf("token missing mskid or did claim, make sure that you turn on account signing in your account")
@@ -1103,7 +1083,7 @@ func VerifyAccountMessageSigning(claims map[string]any, r *UniversalRequest, lab
 		return false, fmt.Errorf("signature algorithm mismatch")
 	}
 
-	if mskid != string(AccountSigningSecret)[0:len(mskid)] {
+	if mskid != string(AccountSigningSecret)[0:len(mskid)] || (mskid == "") {
 		return false, fmt.Errorf("mskid does not match the account signing secret")
 	}
 	k := keyFor(AccountSigningSecret, did)
@@ -1131,11 +1111,7 @@ func VerifyMessageSigning(claims map[string]any, r *UniversalRequest, label stri
 	if err != nil {
 		return false, fmt.Errorf("failed to find signatures header: %w", err)
 	}
-	// Verify content digest
-	// ok, err = ContentDigestMatch(r)
-	// if !ok {
-	// 	return false, fmt.Errorf("content-digest header: %w", err)
-	// }
+
 	//Verify the time stamp of the signature
 	if sig.Metadata.TimeExpired < int(time.Now().Unix()) || sig.Metadata.TimeCreated > int(time.Now().Unix()) {
 		return false, fmt.Errorf("signature is expired or create in the future")
@@ -1150,9 +1126,11 @@ func VerifyMessageSigning(claims map[string]any, r *UniversalRequest, label stri
 	if len(sig.SignatureBytes) != 64 {
 		return false, fmt.Errorf("invalid signature length")
 	}
+	// create values for key components
 	x := new(big.Int).SetBytes(sig.SignatureBytes[:32])
 	y := new(big.Int).SetBytes(sig.SignatureBytes[32:])
 	hash := sha256.Sum256([]byte(sig.SignatureInput))
+	// verify the signature using ECDSA
 	if !ecdsa.Verify(ipk, hash[:], x, y) {
 		return false, fmt.Errorf("signature does not match the request")
 	}
