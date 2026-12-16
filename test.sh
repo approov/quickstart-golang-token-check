@@ -312,8 +312,8 @@ pre_package_test() {
         echo "you have reached the limit of keysets. please remove some keysets before running the test."
         exit 1
     elif [[ "$setup_name" == "main_algorithms" ]]; then
-        # AllowedAlgorhitms=("HS256" "RS256" "ES256" "A256GCMKW")
-        AllowedAlgorhitms=("HS256")
+        AllowedAlgorhitms=("HS256" "RS256" "ES256" "A256GCMKW")
+        # AllowedAlgorhitms=("HS256")
         for alg in "${AllowedAlgorhitms[@]}"; do
         	echo "algorithm: $alg"
         	ALG_USED="${alg}_"
@@ -384,6 +384,51 @@ restart_server() {
 
 base64url() {
   base64 | tr '+/' '-_' | tr -d '=\n'
+}
+
+#######################################
+# Account Message Signing helpers.
+#######################################
+# acc_token <alg> <kid> <pass key hex> <mskid> <did>: prints an Approov token
+# signed (HS256/HS384/HS512) or encrypted (A256GCMKW) with the key from approov-config.json.
+acc_token() {
+  local alg="$1" kid="$2" key_hex="$3" mskid="$4" did="$5"
+  local payload unsigned sig
+  payload="$(jq -ncj --arg mskid "$mskid" --arg did "$did" \
+    '{aud:"", exp:1999999999, ip:"1.2.3.4", did:$did, mskid:$mskid}')"
+
+  if [[ "$alg" == "A256GCMKW" ]]; then
+    go run ./scripts/jwe "$kid" "$key_hex" "$payload"
+    return
+  fi
+
+  unsigned="$(jq -ncj --arg alg "$alg" --arg kid "$kid" '{alg:$alg, typ:"JWT", kid:$kid}' | base64url)"
+  unsigned+=".$(printf '%s' "$payload" | base64url)"
+  sig="$(printf '%s' "$unsigned" | openssl dgst -"sha${alg#HS}" -mac HMAC -macopt hexkey:"$key_hex" -binary | base64url)"
+  printf '%s.%s' "$unsigned" "$sig"
+}
+
+# acc_base <token> <signature params> [target-uri]: prints the signature base for a GET request.
+acc_base() {
+  printf '"@method": GET\n'
+  if [[ -n "${3:-}" ]]; then
+    printf '"@target-uri": %s\n' "$3"
+  fi
+  printf '"approov-token": %s\n"@signature-params": %s' "$1" "$2"
+}
+
+# acc_sig <device key hex> <signature base>: prints base64 HMAC-SHA256.
+acc_sig() {
+  printf '%s' "$2" | openssl dgst -sha256 -mac HMAC -macopt hexkey:"$1" -binary | openssl base64 -A
+}
+
+# acc_test <name> <expected> <token> <signature-input> [signature]
+acc_test() {
+  local args=(-H "Approov-Token: $3" -H "Signature-Input: $4")
+  if [[ -n "${5:-}" ]]; then
+    args+=(-H "Signature: $5")
+  fi
+  run_test "$1" "$2" "${args[@]}" "${BASE_URL}/account-message-signing"
 }
 
 package_test() {
@@ -861,154 +906,98 @@ package_test() {
         -H "Signature-Input: ${SIGNATURE_INPUT}" \
         "${BASE_URL}/message-signing"
 
-    #6 Account Message Signing
-    # preperation
+    #6 Account Message Signing (symmetric keysets only: HS256, HS384, HS512, A256GCMKW)
     kid=$(jq -r '."apis"."example.com"."kid"' approov-config.json)
-    echo "kid: $kid"
-    raw_secret=$(approov secret -messageSigningKey get-base64 | tail -n 1)
-    secret_hex=$(b64url_decode "$raw_secret" | xxd -p | tr -d '\n')
-    did="ExampleApproovTokenDID=="
-
-    # creating a json config file
-    local EXPIRES="1999999999"
-    mskid=$(approov secret -messageSigningKey get-raw | awk '{print $3}')
-
-    # valid token
-    jq -n \
-      --arg alg "$alg" \
-      --arg typ "JWT" \
-      --arg kid "$kid" \
-      --arg mskid "$mskid" \
-      --argjson exp $EXPIRES \
-      --arg ip "1.2.3.4" \
-      --arg did "$did" \
-      '{header: {alg: $alg, typ: $typ, kid: $kid}, payload: {aud: "", exp: $exp, ip: $ip, did: $did, mskid: $mskid}}' > .config/account_message_signing_valid.json
-
-    # missed mskid
-    jq -n \
-      --arg alg "$alg" \
-      --arg typ "JWT" \
-      --arg kid "$kid" \
-      --arg mskid "" \
-      --argjson exp $EXPIRES \
-      --arg ip "1.2.3.4" \
-      --arg did "$did" \
-      '{header: {alg: $alg, typ: $typ, kid: $kid}, payload: {aud: "", exp: $exp, ip: $ip, did: $did, mskid: $mskid}}' > .config/account_message_signing_invalid_empty_mskid.json
-
-    # wrong device id
-    jq -n \
-        --arg alg "$alg" \
-        --arg typ "JWT" \
-        --arg kid "$kid" \
-        --arg mskid "$mskid" \
-        --argjson exp $EXPIRES \
-        --arg ip "1.2.3.4" \
-        --arg did "yyyyyyyyyyyyyyy" \
-        '{header: {alg: $alg, typ: $typ, kid: $kid}, payload: {aud: "", exp: $exp, ip: $ip, did: $did, mskid: $mskid}}' > .config/account_message_signing_invalid_missed_did.json
-
-
-
-    config=".config/account_message_signing_valid.json"
-    header_b64=$(printf '%s' "$(jq -c '.header' "$config")" | base64url)
-    payload_b64=$(printf '%s' "$(jq -c '.payload' "$config")" | base64url)
-
-
-
-
-
-    k_hex=$(b64url_decode "$did" \
-        | openssl dgst -sha512 -mac HMAC -macopt hexkey:"$secret_hex" -binary \
-        | xxd -p | tr -d '\n')
-
-    unsigned_token="${header_b64}.${payload_b64}"
-
-
-
+    local skip_reason=""
     if [[ $kid == "" ]]; then
-        echo "Account Message Signing - you can test account signing only with differnt key sets, please select option number 2 or 3 in the main menu to add a key set and run the test."
-       	echo
-        echo "Full request and response details are saved in:"
-        echo "  ${LOGFILE}"
-        return 0
-
-    elif [[ $alg != "HS256" && $alg != "HS384" && $alg != "HS512" ]]; then
-        echo "Account Message Signing - does support only these alg ("HS256" "HS384" "HS512") "
+        skip_reason="you can test account signing only with differnt key sets, please select option number 2 or 3 in the main menu to add a key set and run the test."
+    elif [[ $alg != "HS256" && $alg != "HS384" && $alg != "HS512" && $alg != "A256GCMKW" ]]; then
+        skip_reason="${alg} is not supported, approov-config.json has only the public key for RS/PS/ES keysets, so the token can't be signed (supported: HS256 HS384 HS512 A256GCMKW)"
+    elif [[ $alg == "A256GCMKW" ]] && ! command -v go >/dev/null 2>&1; then
+        skip_reason="A256GCMKW needs Go installed to encrypt the token (scripts/jwe)"
+    fi
+    if [[ -n $skip_reason ]]; then
+        echo "Account Message Signing - skipped: ${skip_reason}"
        	echo
         echo "Full request and response details are saved in:"
         echo "  ${LOGFILE}"
         return 0
     fi
 
-    # generate token
+    local raw_secret secret_hex mskid did pass_hex k_hex
+    raw_secret=$(approov secret -messageSigningKey get-base64 | tail -n 1)
+    secret_hex=$(b64url_decode "$raw_secret" | xxd -p | tr -d '\n')
+    mskid=$(approov secret -messageSigningKey get-raw | awk '{print $3}')
+    did="ExampleApproovTokenDID=="
+    pass_hex=$(b64url_decode "$(jq -r --arg id "$keyset" '[.passJWKS.keys[] | select(.kid == $id)][0].k' approov-config.json)" \
+        | xxd -p | tr -d '\n')
+    # per-device key: HMAC-SHA512(account secret, did)
+    k_hex=$(b64url_decode "$did" \
+        | openssl dgst -sha512 -mac HMAC -macopt hexkey:"$secret_hex" -binary \
+        | xxd -p | tr -d '\n')
 
-    # selected_fail_key=$(jq -c --arg id "$keyset" '[.failJWKS.keys[] | select(.kid == $id)][0]' approov-config.json)
-
-    # fail_key=$(echo "$selected_fail_key" | jq -r '.k')
-    # echo "Selected pass k: $pass_key"
-    # echo "Selected fail k: $fail_key"
-
-    selected_pass_key=$(jq -c --arg id "$keyset" '[.passJWKS.keys[] | select(.kid == $id)][0]' approov-config.json)
-    pass_key=$(echo "$selected_pass_key" | jq -r '.k')
-    pass_hex=$(b64url_decode "$pass_key" | xxd -p | tr -d '\n')
-    signature_b64_valid=$(printf '%s' "$unsigned_token" | openssl dgst -sha256 -mac HMAC -macopt hexkey:"$pass_hex" -binary | base64url)
-
-
-    jwt_valid="${unsigned_token}.${signature_b64_valid}"
-
-
-    # fail_hex=$(b64url_decode "$fail_key" | xxd -p | tr -d '\n')
-
-
-    # signature_b64_invalid=$(printf '%s' "$unsigned_token" | openssl dgst -sha256 -mac HMAC -macopt hexkey:"$fail_hex" -binary | base64url)
-
-
-
-    # jwt_invalid="${unsigned_token}.${signature_b64_invalid}"
-
-    printf '%s\n' "$jwt_valid" > .config/approov_accmsg_token_valid
-    # printf '%s\n' "$jwt_invalid" > .config/approov_accmsg_token_invalid
-
-
-
-
-
-
-
-# Set up timestamps and build the canonical signature base string
     local CREATED="1744292750"
-    local TOKEN_VAL
-    TOKEN_VAL="$(<"${TOKDIR}/approov_accmsg_token_valid")"
-
-    raw_secret=$(approov secret -messageSigningKey get-raw | tail -n 1)
-
-    printf '%s' "$raw_secret" | xxd -p > "${TOKDIR}/account_message_key"
+    local EXPIRES="1999999999"
+    local TOKEN_VAL SIG_PARAMS RAW_SIG
+    TOKEN_VAL="$(acc_token "$alg" "$kid" "$pass_hex" "$mskid" "$did")"
 
     # valid GET request with @method
-    local SIG_PARAMS='("@method" "approov-token");alg="hmac-sha256";created='"${CREATED}"';expires='"${EXPIRES}"
+    SIG_PARAMS='("@method" "approov-token");alg="hmac-sha256";created='"${CREATED}"';expires='"${EXPIRES}"
+    RAW_SIG="$(acc_sig "$k_hex" "$(acc_base "$TOKEN_VAL" "$SIG_PARAMS")")"
+    acc_test "Account Message Signing - minimal components valid" "${success_code}" \
+        "$TOKEN_VAL" "account=${SIG_PARAMS}" "account=:${RAW_SIG}:"
 
-    local SIG_BASE
-    SIG_BASE="\"@method\": GET
-\"approov-token\": ${TOKEN_VAL}
-\"@signature-params\": ${SIG_PARAMS}"
+    # valid GET request with @method @target-uri approov-token
+    local URI_PARAMS='("@method" "@target-uri" "approov-token");alg="hmac-sha256";created='"${CREATED}"';expires='"${EXPIRES}"
+    local URI_SIG
+    URI_SIG="$(acc_sig "$k_hex" "$(acc_base "$TOKEN_VAL" "$URI_PARAMS" "${BASE_URL}/account-message-signing")")"
+    acc_test "Account Message Signing - valid request with target-uri" "${success_code}" \
+        "$TOKEN_VAL" "account=${URI_PARAMS}" "account=:${URI_SIG}:"
 
+    # tampered mskid: token claims a key id that is not the account's
+    local BAD_TOKEN BAD_SIG
+    BAD_TOKEN="$(acc_token "$alg" "$kid" "$pass_hex" "tampered" "$did")"
+    BAD_SIG="$(acc_sig "$k_hex" "$(acc_base "$BAD_TOKEN" "$SIG_PARAMS")")"
+    acc_test "Account Message Signing - tampered mskid" "${failure_code}" \
+        "$BAD_TOKEN" "account=${SIG_PARAMS}" "account=:${BAD_SIG}:"
 
+    # tampered did: request still signed with the original device key
+    BAD_TOKEN="$(acc_token "$alg" "$kid" "$pass_hex" "$mskid" "yyyyyyyyyyyyyyy")"
+    BAD_SIG="$(acc_sig "$k_hex" "$(acc_base "$BAD_TOKEN" "$SIG_PARAMS")")"
+    acc_test "Account Message Signing - tampered did" "${failure_code}" \
+        "$BAD_TOKEN" "account=${SIG_PARAMS}" "account=:${BAD_SIG}:"
 
-    local RAW_SIG
-    RAW_SIG="$(printf '%s' "${SIG_BASE}" \
-        | openssl dgst -sha256 -mac HMAC -macopt hexkey:"$k_hex" -binary \
-        | openssl base64 -A)"
+    # tampered signature: flip the first character of a valid signature
+    local first="${RAW_SIG:0:1}" swap="A"
+    [[ "$first" == "A" ]] && swap="B"
+    acc_test "Account Message Signing - tampered signature" "${failure_code}" \
+        "$TOKEN_VAL" "account=${SIG_PARAMS}" "account=:${swap}${RAW_SIG:1}:"
 
+    # missing signature header
+    acc_test "Account Message Signing - missing signature header" "${failure_code}" \
+        "$TOKEN_VAL" "account=${SIG_PARAMS}"
 
-    local SIGNATURE_INPUT="account=${SIG_PARAMS}"
-    local SIG_VAL="account=:${RAW_SIG}:"
+    # label missmatch
+    acc_test "Account Message Signing - label missmatch" "${failure_code}" \
+        "$TOKEN_VAL" "sig1=${SIG_PARAMS}" "account=:${RAW_SIG}:"
 
-    run_test \
-        "Account Message Signing - minimal components valid" \
-        "${success_code}" \
-        -H "Approov-Token: ${TOKEN_VAL}" \
-        -H "Signature: ${SIG_VAL}" \
-        -H "Signature-Input: ${SIGNATURE_INPUT}" \
-        "${BASE_URL}/account-message-signing"
+    # unsupported algorithm
+    local ALG_PARAMS='("@method" "approov-token");alg="hmac-sha512";created='"${CREATED}"';expires='"${EXPIRES}"
+    BAD_SIG="$(acc_sig "$k_hex" "$(acc_base "$TOKEN_VAL" "$ALG_PARAMS")")"
+    acc_test "Account Message Signing - unsupported alghorithm" "${failure_code}" \
+        "$TOKEN_VAL" "account=${ALG_PARAMS}" "account=:${BAD_SIG}:"
+
+    # expired signature timestamp
+    local EXP_PARAMS='("@method" "approov-token");alg="hmac-sha256";created='"${CREATED}"';expires=1744292751'
+    BAD_SIG="$(acc_sig "$k_hex" "$(acc_base "$TOKEN_VAL" "$EXP_PARAMS")")"
+    acc_test "Account Message Signing - expired timestamp" "${failure_code}" \
+        "$TOKEN_VAL" "account=${EXP_PARAMS}" "account=:${BAD_SIG}:"
+
+    # future signature
+    local FUT_PARAMS='("@method" "approov-token");alg="hmac-sha256";created=1999999999;expires='"${EXPIRES}"
+    BAD_SIG="$(acc_sig "$k_hex" "$(acc_base "$TOKEN_VAL" "$FUT_PARAMS")")"
+    acc_test "Account Message Signing - future signature" "${failure_code}" \
+        "$TOKEN_VAL" "account=${FUT_PARAMS}" "account=:${BAD_SIG}:"
 
 
    	echo

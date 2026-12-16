@@ -44,6 +44,11 @@ func approovTokenDoubleBindingHandler(response http.ResponseWriter, request *htt
 	response.WriteHeader(http.StatusOK)
 }
 
+func accountMessageSigningHandler(response http.ResponseWriter, request *http.Request) {
+	log.Println("Account message signing")
+	response.WriteHeader(http.StatusOK)
+}
+
 func messageSigningHandler(response http.ResponseWriter, request *http.Request) {
 	log.Println("Message signing")
 	response.WriteHeader(http.StatusOK)
@@ -51,11 +56,6 @@ func messageSigningHandler(response http.ResponseWriter, request *http.Request) 
 
 func contentDigestHandler(response http.ResponseWriter, request *http.Request) {
 	log.Println("Content digest")
-	response.WriteHeader(http.StatusOK)
-}
-
-func accountMessageSigningHandler(response http.ResponseWriter, request *http.Request) {
-	log.Println("Account message signing")
 	response.WriteHeader(http.StatusOK)
 }
 

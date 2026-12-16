@@ -6,9 +6,10 @@ This project provides a server-side example of Approov token verification for a 
  - `/token-check` - requires a valid Approov token.
  - `/token-binding` - requires a valid Approov token which is bound to a header value.
  - `/token-double-binding` - requires a valid Approov token which is bound to two header values.
- - `/content-digest` - requires a valid Approov token, a `Content-Digest` header and a request body.
- - `/message-signing` - requires a valid Approov token with an install public key, a `Signature` and a `Signature-Input`.
  - `/account-message-signing` - requires a valid Approov token with an account signing secret message signing id, a `Signature` and a `Signature-Input` with `account` label.
+ - `/message-signing` - requires a valid Approov token with an install public key, a `Signature` and a `Signature-Input`.
+ - `/content-digest` - requires a valid Approov token, a `Content-Digest` header and a request body.
+
 
 ## Approov Token Verification Flow
 
@@ -38,7 +39,7 @@ This project provides a server-side example of Approov token verification for a 
 1. ***Approov account*** - If you're new, sign up for an [Approov trial account](https://approov.io/signup).
 2. ***Approov CLI 3.6 initialized*** - Follow the [installation guide](https://ext.approov.io/docs/latest/approov-installation/#initializing-the-approov-cli) and confirm `approov whoami` works.
 3. ***Install curl*** - Ensure the `curl` CLI is available.
-4. ***Install openssl and xxd*** - Ensure the `openssl` and `xxd` CLIs are available.
+4. ***Install openssl, xxd and jq*** - Ensure the `openssl`, `xxd` and `jq` CLIs are available.
 4. You need to add your Approov config file to the project root:
 ```bash
 approov secret -getBackendConfig approov-config.json
@@ -52,9 +53,9 @@ approov api -add example.com
 6. ***Install Docker*** - follow the official guide: [Docker docs](https://docs.docker.com/get-started/get-docker/)
 
 7. ***Create .env file*** - paste you account message signing secret to .env, and than copy .env.example so there is a place to store the http port.
-copy your secret
+copy your base64 secret
 ```bash
-approov secret -messageSigningKey get-raw
+approov secret -messageSigningKey get-base64
 ```
 paste it into .env and copy file 
 ```bash
@@ -221,7 +222,130 @@ Cache-Control: no-cache
 
 *If you use an invalid or missing header or token, the server will respond with `401 Unauthorized`.*
 
-#### *4. Message Signing*
+
+
+#### *4. Account Message Signing*
+- The client sends three headers on authenticated API calls:
+    - `Approov-Token`
+    - `Signature`
+    - `Signature-Input`
+***To enable account message signing, write your message signing secret into .env file***
+
+The server extract the secret from `.env`:
+```env
+APPROOV_ACCOUNT_MESSAGE=<your-base64-secret>
+```
+Or you can add it manually with 
+```go 
+approov.SetAccountSigningSecret("<your-base64-secret>")
+```
+The server checks that the `mskid` claim in the Approov token matches your account message signing Key ID. It then derives a per-device key from the account secret and the token's `did` claim, and uses that key to verify the HMAC signature under the `account` label.
+
+- Proves the request was signed by an app that holds your account's message signing key.
+- Ties every signature to a single device (`did`), so a signature from one device can't be reused for another.
+- Uses timestamps (`created`, `expires`) to reject expired or future-dated requests.
+
+`approov token -genExample` can't add `did` and `mskid` claims, so for a manual test you build the JWT yourself and sign it with a key from `approov-config.json`. The example and test file use HS256, but __account message signature work with any algorithms!__.
+
+*Get your message signing Key ID (`mskid`) and the base64 secret:*
+
+```bash
+approov secret -messageSigningKey get-base64
+```
+
+*Save them in variables. Use the same secret for `APPROOV_ACCOUNT_MESSAGE` in `.env`. `DID` is any base64 device ID:*
+
+```bash
+MSKID="<your-key-id>"
+SECRET_B64="<your-base64-secret>"
+DID="ExampleApproovTokenDID=="
+```
+
+*Define two helpers for base64url encoding and decoding:*
+
+```bash
+b64url() { openssl base64 -e -A | tr '+/' '-_' | tr -d '='; }
+b64url_decode() { local s="$1"; while (( ${#s} % 4 )); do s+="="; done; printf '%s' "$s" | tr '_-' '/+' | openssl base64 -d -A; }
+```
+
+*Find the key that signs tokens for `example.com` in `approov-config.json`. If the API uses the default keyset, `kid` is empty and the default key is used:*
+
+```bash
+KID=$(jq -r '.apis."example.com".kid' approov-config.json)
+[[ -z "$KID" ]] && KID="_HS256"
+KEY_HEX=$(b64url_decode "$(jq -r --arg kid "$KID" \
+  '[.passJWKS.keys[]?, .defaultPassJWKS.keys[]?] | map(select(.kid == $kid))[0].k' approov-config.json)" \
+  | xxd -p | tr -d '\n')
+```
+
+*Build the Approov token with `did` and `mskid` claims and sign it with that key:*
+
+```bash
+HEADER=$(printf '{"alg":"HS256","typ":"JWT","kid":"%s"}' "$KID" | b64url)
+PAYLOAD=$(printf '{"exp":1999999999,"did":"%s","mskid":"%s"}' "$DID" "$MSKID" | b64url)
+JWT_SIG=$(printf '%s.%s' "$HEADER" "$PAYLOAD" \
+  | openssl dgst -sha256 -mac HMAC -macopt hexkey:"$KEY_HEX" -binary | b64url)
+TOKEN="${HEADER}.${PAYLOAD}.${JWT_SIG}"
+```
+
+*Derive the per-device key, `HMAC-SHA512(secret, did)`:*
+
+```bash
+SECRET_HEX=$(printf '%s' "$SECRET_B64" | openssl base64 -d -A | xxd -p | tr -d '\n')
+DEVICE_KEY_HEX=$(b64url_decode "$DID" \
+  | openssl dgst -sha512 -mac HMAC -macopt hexkey:"$SECRET_HEX" -binary | xxd -p | tr -d '\n')
+```
+
+*Define the signature parameters. Account message signing uses the `hmac-sha256` algorithm:*
+
+```bash
+SIG_PARAMS='("@method" "approov-token");alg="hmac-sha256";created=1744292750;expires=1999999999'
+```
+
+*Build the signature base. It uses the same format as install message signing, and you can add `@target-uri` here too:*
+
+```bash
+SIG_BASE="\"@method\": GET
+\"approov-token\": ${TOKEN}
+\"@signature-params\": ${SIG_PARAMS}"
+```
+
+*Sign the base with the device key and Base64-encode it:*
+
+```bash
+SIG=$(printf '%s' "$SIG_BASE" \
+  | openssl dgst -sha256 -mac HMAC -macopt hexkey:"$DEVICE_KEY_HEX" -binary \
+  | openssl base64 -A)
+```
+
+*Send the request. The `account` label tells the server to verify with the account message signing key:*
+
+```bash
+curl -iX GET http://localhost:8088/account-message-signing \
+     -H "Approov-Token: ${TOKEN}" \
+     -H "Signature: account=:${SIG}:" \
+     -H "Signature-Input: account=${SIG_PARAMS}"
+```
+
+The response will be `200 OK` for this request:
+
+```text
+HTTP/1.1 200 OK
+Content-Type: application/json
+Cache-Control: no-cache
+```
+
+*The server responds with `401 Unauthorized` if any of these are true:*
+- *The token has no `mskid` or `did` claim, or `mskid` doesn't match your Key ID.*
+- *The request was signed with a different secret or for a different `did`.*
+- *Any signed part changed after signing, such as the method or token.*
+- *The `Signature` or `Signature-Input` header is missing, or it doesn't use the `account` label.*
+- *The `expires` time has passed or `created` is in the future.*
+- *The algorithm isn't `hmac-sha256`.*
+
+
+
+#### *5. Install Message Signing*
 - The client sends three headers on authenticated API calls:
     - `Approov-Token`
     - `Signature`
@@ -297,13 +421,6 @@ Cache-Control: no-cache
 - *The algorithm isn't supported, such as `ecdsa-p384-sha384`.*
 
 
-#### *5. Account Message Signing*
-- The client sends three headers on authenticated API calls:
-    - `Approov-Token`
-    - `Signature`
-    - `Signature-Input`
-***To enable account message signing, write your message signing secret into .env file***
-
 
 
 #### *6. Content-Digest*
@@ -358,6 +475,45 @@ approov keyset -remove -kid <key_set_id>
 This sets the default keyset for `example.com` and removes the keyset with the specified ID.
 
 ***YOU CAN'T REMOVE A KEYSET WHILE IT IS ATTACHED TO ANY API.***
+
+#### *8. Approov Annotation mode*
+
+In annotation mode the package never blocks because of a failed check. It verifies the request, attaches the result in the Approov-Result header and forwards the original request to the backend. The backend decides what to do.
+
+To turn on Annotation Mode you can use:
+```go
+approov.AnnotateModeEnable()
+```
+*Table of request*
+
+You will find base64 encoded: `Approov-Result` in your request containing the following fields:
+| Field | Type | Possible Output |
+| :--- | :--- | :--- |
+| `tokenResult` | `string` | `PASS` or `ERROR` |
+| `tokenVerification` | `[]string` | Token details and claims: `alg`, `kid`, `typ`, `exp`, `ip`, `did`, `anno`, `ipk`, `mskid`, `arc` |
+| `bindingResult` | `string` | `PASS` or `ERROR` |
+| `installMessageSigningMode` | `string` | `PASS` or `ERROR` |
+| `accountMessageSigningResult` | `string` | `PASS` or `ERROR` |
+
+*Errors Explanations*
+
+| Error Name | Description |
+| :--- | :--- |
+| `NOT_REQUIRED` | Skipped because it is not required by the policy. |
+| `SKIPPED` | Skipped because the request failed an earlier verification step. |
+| `FAIL` | A fail key was used to sign the token. |
+| `INVALID_SIG` | Invalid token or message signing signature. |
+| `INVALID_ALG` | Invalid token or message signing algorithm. |
+| `EXPIRED` | Expired token or message signature. |
+| `INVALID_CLAIM` | Invalid token claim. |
+| `NO_KID` | No suitable Key ID (`kid`) found; update your `approov-config` file. |
+| `NO_IPK` | Missing `ipk` in the token. |
+| `NO_SIGNATURE` | Missing signature in the request. |
+| `NO_MSKID` | Missing `mskid` in the token. |
+| `NO_DID` | Missing device ID in the request. |
+| `NO_CONTENT` | Missing request body (required when a content digest policy is enabled). |
+
+
 
 #### *Useful information*
 *If you want to see approov errors output, use command below*
