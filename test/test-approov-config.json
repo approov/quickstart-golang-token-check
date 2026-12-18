@@ -1,0 +1,96 @@
+{
+  "apis": {
+    "example.com": {
+      "kid": ""
+    }
+  },
+  "defaultPassJWKS": {
+    "keys": []
+  },
+  "failJWKS": {
+    "keys": [
+      {
+        "use": "sig",
+        "kty": "oct",
+        "kid": "fail-hs256",
+        "alg": "HS256",
+        "k": "WDm_8TUKct1-9NrcM_cNDGUL7pwxqhfALRTM6rCBE9TOSxTSsN_g6uaa9ggZPBO8WB0DuYygD82_1sfoa7n1lQ"
+      },
+      {
+        "use": "sig",
+        "kty": "RSA",
+        "kid": "fail-rs256",
+        "alg": "RS256",
+        "n": "w4-Zip3NBPAR5_fk7qNqseUxkSX2_hAdmHZSyonGe0Ijan9-BrUvaXAp0DfKIiHiJQ-mXavpHl04HepTFqcC7zH6lRGxtZPVoHKygnaaEM4xRUsPEiuZSVJj8Qp-8YQZoS1nZyhxI7N0bakOiBnN37qTg_3bcl7bJ3E8p6UQsZCkGAduUeAdwNFxiSih6OyQHxpM-9ZwxvAydfb8dYDZqo7GlRgWVfW1VG7eFtHiJE7--PyPg4btexVA4vjbZJ2bx4NBDamtWv_WleAUnR1PbXy0qaXbQVV1Nld7UId8sJJanOOtYIFXfSljPoDfyE7ed76uFKHIoko6VPTyNR3C2Q",
+        "e": "AQAB"
+      },
+      {
+        "use": "sig",
+        "kty": "RSA",
+        "kid": "fail-ps256",
+        "alg": "PS256",
+        "n": "va-NUJltb4dMWgrqYSV88HmvHemyoWKKiVgUkIkIXuMPtbxsUkQIaj2nN5NEqtY7tzuUFKXE0EL8w60ioPrmD0vAfU7yQxWMHP-ZU2KKK9CXccujbe-o4T8RqCJyOt1PKHoMkYAitcCyLlyPlY-lAMi1wZFkNZAiV223fnPNV8fXioxwPcsXbg07ioxXUKYHIftlkaIwt2LGjtxSgGdY-kcYSQ93z7ghkQ12Y11VfZItPjQIfn4wJ245ReHezXh_D5cfcCTD6U2jJoWZE3X56ozU4gA-xHsbl4yUmHTYUDRPQGMCNwvRch21L8fgEY3pTXSRkaw8UA-D9JkD9O0LeQ",
+        "e": "AQAB"
+      },
+      {
+        "use": "sig",
+        "kty": "EC",
+        "kid": "fail-es256",
+        "crv": "P-256",
+        "alg": "ES256",
+        "x": "s7Fyb8OgbdVG5-tcTWZX7nvkcy-_Em-VeWEejvXpkV0",
+        "y": "rPCkLL0-oZojOQtzSPHSTWMAhfg_XYRy-7HQK-m_SRg"
+      },
+      {
+        "use": "enc",
+        "kty": "oct",
+        "kid": "fail-a256gcmkw",
+        "alg": "A256GCMKW",
+        "k": "nBRGSUYgQrWg_qm5iy-80Sab08ODc5XFARz_KPTkdKQ"
+      }
+    ]
+  },
+  "passJWKS": {
+    "keys": [
+      {
+        "use": "sig",
+        "kty": "oct",
+        "kid": "test-hs256",
+        "alg": "HS256",
+        "k": "PRhjrXtj_yxRxLM9dlYA3mSma60A0GGf91xIRFVNMU_fAGhuEd61Y4uzCe-7NcawfBBiLgQ1TDrx-LRLPrtlPg"
+      },
+      {
+        "use": "sig",
+        "kty": "RSA",
+        "kid": "test-rs256",
+        "alg": "RS256",
+        "n": "ymLj7tvloTZWEFo_iqtQpB8U7OvCkhb8OARST23DZ--vMZdB_kZ62unWU2pQpy5_nuWt5NQcN6PlleVsH4-EQYCPE2qwYehV51cwQLdsGh-JKL-hSYwC3tmOpyz8BueE28_99yLb3zNAfmJqKO2xVc3oLvLPmb7aV4XmO66OH840UXssQYYBD9U2sCwTmy6o0QTdoMTTgJ_PMDEQPkLEkzuHxxaGuhJDUVAmTtB_zwZ3eX_g0-r9VjdSwv4CQslH9lLeU4cK1BQ7CCdqNFojhX1LhxoXGDxnMzcnqr-6cgBHB2fd4uACLAkr7506kzx03gr52ClR6VdEZt2KTJ_WWQ",
+        "e": "AQAB"
+      },
+      {
+        "use": "sig",
+        "kty": "RSA",
+        "kid": "test-ps256",
+        "alg": "PS256",
+        "n": "rIEDadBuP0tvTRdrCKNePHFTki5qttga7UruRjxvMTTlMO6FpKc_qBuKo1Aq6r0AII2lNF1Ynfw7e0CZkpe5IKsGEq5cjNy0idFxRd0SUm7WNUgyTUUx2y2Z-v1Uvf6T_jrKwMbnJzXPc0ypf5v7VuX-Ey2QB4CmY0hXaTrfdUFFD6Oltg1EU3ghW8xfdANpfl9zvFb6dLkvr85UZk87AHnnevhSoLgfn5DlgWY38KomHqt-t1rAjBc_If7JdUSLfkQImhCQcU0AnZXOym6IkCXhqJiYhlVL6YbmXmTwgEHptxuo1zGbZJHFiQooAVccuN83bDmd1Ptu8NC-7pVDuQ",
+        "e": "AQAB"
+      },
+      {
+        "use": "sig",
+        "kty": "EC",
+        "kid": "test-es256",
+        "crv": "P-256",
+        "alg": "ES256",
+        "x": "H29YeRGg1hVzXQtRt511BCbWS3XL8vhRYjArF44UfHs",
+        "y": "U2NgRQ9C6uj7Bl2WNZT5Zzfouy7792HR_BE-7g56Hos"
+      },
+      {
+        "use": "enc",
+        "kty": "oct",
+        "kid": "test-a256gcmkw",
+        "alg": "A256GCMKW",
+        "k": "yBHwXQr9wfV7T2fphzDZ3zwtX3oarqIXCazy-9y3CBw"
+      }
+    ]
+  }
+}

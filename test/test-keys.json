@@ -1,0 +1,309 @@
+{
+  "_comment": "TEST-ONLY keys. Not used anywhere real. Safe to commit.",
+  "accountMessageSigning": {
+    "_comment": "server reads secretB64 from APPROOV_ACCOUNT_MESSAGE; token carries mskid + did",
+    "did": "paTWt8amU7rFOC+onTKbeQ==",
+    "mskid": "gBwDiH5s",
+    "secretB64": "Z0J3RGlINXNlR0pKSFZIRTM5ZU1wUXl0YU1OWXpHZFI="
+  },
+  "keys": [
+    {
+      "kid": "test-hs256",
+      "alg": "HS256",
+      "use": "sig",
+      "purpose": "valid: public part is in passJWKS",
+      "privateJwk": {
+        "use": "sig",
+        "kty": "oct",
+        "kid": "test-hs256",
+        "alg": "HS256",
+        "k": "PRhjrXtj_yxRxLM9dlYA3mSma60A0GGf91xIRFVNMU_fAGhuEd61Y4uzCe-7NcawfBBiLgQ1TDrx-LRLPrtlPg"
+      },
+      "secretHex": "3d1863ad7b63ff2c51c4b33d765600de64a66bad00d0619ff75c4844554d314fdf00686e11deb5638bb309efbb35c6b07c10622e04354c3af1f8b44b3ebb653e",
+      "role": "valid"
+    },
+    {
+      "kid": "test-hs256",
+      "alg": "HS256",
+      "use": "sig",
+      "purpose": "wrong: same kid/alg as the valid key but NOT in config, use for invalid-signature cases",
+      "privateJwk": {
+        "use": "sig",
+        "kty": "oct",
+        "kid": "test-hs256",
+        "alg": "HS256",
+        "k": "Ac2qc0hGSCPp4_QatKKktnnx-nFbHJMAHfos4rL2n3hk2wjp0eJ44A-KfSGY0_lTr-iMoWpmuRw4XsAVxDMgog"
+      },
+      "secretHex": "01cdaa7348464823e9e3f41ab4a2a4b679f1fa715b1c93001dfa2ce2b2f69f7864db08e9d1e278e00f8a7d2198d3f953afe88ca16a66b91c385ec015c43320a2",
+      "role": "wrong"
+    },
+    {
+      "kid": "fail-hs256",
+      "alg": "HS256",
+      "use": "sig",
+      "purpose": "fail: public part is in failJWKS",
+      "privateJwk": {
+        "use": "sig",
+        "kty": "oct",
+        "kid": "fail-hs256",
+        "alg": "HS256",
+        "k": "WDm_8TUKct1-9NrcM_cNDGUL7pwxqhfALRTM6rCBE9TOSxTSsN_g6uaa9ggZPBO8WB0DuYygD82_1sfoa7n1lQ"
+      },
+      "secretHex": "5839bff1350a72dd7ef4dadc33f70d0c650bee9c31aa17c02d14cceab08113d4ce4b14d2b0dfe0eae69af608193c13bc581d03b98ca00fcdbfd6c7e86bb9f595",
+      "role": "fail"
+    },
+    {
+      "kid": "test-rs256",
+      "alg": "RS256",
+      "use": "sig",
+      "purpose": "valid: public part is in passJWKS",
+      "privateJwk": {
+        "use": "sig",
+        "kty": "RSA",
+        "kid": "test-rs256",
+        "alg": "RS256",
+        "n": "ymLj7tvloTZWEFo_iqtQpB8U7OvCkhb8OARST23DZ--vMZdB_kZ62unWU2pQpy5_nuWt5NQcN6PlleVsH4-EQYCPE2qwYehV51cwQLdsGh-JKL-hSYwC3tmOpyz8BueE28_99yLb3zNAfmJqKO2xVc3oLvLPmb7aV4XmO66OH840UXssQYYBD9U2sCwTmy6o0QTdoMTTgJ_PMDEQPkLEkzuHxxaGuhJDUVAmTtB_zwZ3eX_g0-r9VjdSwv4CQslH9lLeU4cK1BQ7CCdqNFojhX1LhxoXGDxnMzcnqr-6cgBHB2fd4uACLAkr7506kzx03gr52ClR6VdEZt2KTJ_WWQ",
+        "e": "AQAB",
+        "d": "CWIG35OvUOPJgq4EcyPf0GXfZBjGvJTTqwSDYmc4n37MowX_fRcKozN4ej6N2wbRkqbUyeW4sBIiVs4DMox_TtHlZY__3VIr7IFKJJNKocujflGjoyHhc_dgC60dLQJTYJcRZTpnAGom0uqHeOVLw9UCoN96bFxkidIix7YfMwrDfU0pCHAwjo_7KygrcboTEmK89umoA2kqFowiB03V2nyuCWNFAhzk3lU3wyC-6jNMF0IkauEgQUM0aFWGALGgpM1ipFg6hXxsgUjWBu0cQ5TwAF14cKG0enoMVfJWOh45pUCkj-wkrdDAGPcTY2VNlSfJkmOC06jmO56339XNHw",
+        "p": "2goiV-9No5dYSE8ObFrkBWtKJWXOULTq06FBGdwskkIn_F0pYuz1MwXYHMr6I6sMuomDMP2UUfCSo6JND1O-jd8cZd5nvV0mgJPdIc81ZZpTG5nUy_eXx9pRiZDdF-ChSsvozz0gbJksBHud0LyiHHitoJyuIbUXV6GwXP68A88",
+        "q": "7Z8ZpbN28_1xtK0kRKhrhixtr4Lg63Qn0WAeoibp4Qx_yrFtsaU2gDydLlaQRSJQj9Znw9r7o6Lgdn2sMDE_AvaZUOAqU_GIrKM4OwmKuK7rXjMWe5Rlv9vvVjaRqkuIPlGEz8E8VsPSdNP5IUrUstG95l9-SZ7oNdKQKJdAhVc",
+        "dp": "MHegOrvPHlY-IZSxOBTcKvg2eymuOvJ8YJ6vwffXUIu0J7ztvje-KaFa8MuN3u_e3HhE2VcE6VH4xrcFOir7aL33qg1OMiHKtTopJaLR08wCPVhsnQpkiuBUz6eL_grIz7-T-L01v-4sgrKX2haUUo_gyJsLeiKvFaOzeHiHgrE",
+        "dq": "H8iOJ6nPmWcnFGGsXjqg1zuOGFHLP_MzeEABGPNXiTCgzz3YTFCq75Ar_gy6E2U5nWOyUXIzAnpAx9ibdX7AzOarLzQstTmzbFQQq2TlVzqeZOU0dqcszPLgGooGBd9AhAVnXFqedYSP2-yWgCuAM8L2QaA4RiSpLrnRanyAttU",
+        "qi": "WGrSiad3gBGTxE4z0VjO184W7E494718xzUjWHeBTpd4IxYrlqpg7dZHlerbGqNN7MWsLyh8U2QvbTAA4AUvT398SpyUvTeTxpTaykaDjrroIvdgtVOlhyvSPpucqs5ZJoEnAKRmSYBsIQY6cWO6V9Po_N94uhLNPuIqfmTH1rE"
+      },
+      "privatePem": "-----BEGIN PRIVATE KEY-----\nMIIEvAIBADANBgkqhkiG9w0BAQEFAASCBKYwggSiAgEAAoIBAQDKYuPu2+WhNlYQ\nWj+Kq1CkHxTs68KSFvw4BFJPbcNn768xl0H+Rnra6dZTalCnLn+e5a3k1Bw3o+WV\n5Wwfj4RBgI8TarBh6FXnVzBAt2waH4kov6FJjALe2Y6nLPwG54Tbz/33ItvfM0B+\nYmoo7bFVzegu8s+ZvtpXheY7ro4fzjRReyxBhgEP1TawLBObLqjRBN2gxNOAn88w\nMRA+QsSTO4fHFoa6EkNRUCZO0H/PBnd5f+DT6v1WN1LC/gJCyUf2Ut5ThwrUFDsI\nJ2o0WiOFfUuHGhcYPGczNyeqv7pyAEcHZ93i4AIsCSvvnTqTPHTeCvnYKVHpV0Rm\n3YpMn9ZZAgMBAAECggEACWIG35OvUOPJgq4EcyPf0GXfZBjGvJTTqwSDYmc4n37M\nowX/fRcKozN4ej6N2wbRkqbUyeW4sBIiVs4DMox/TtHlZY//3VIr7IFKJJNKocuj\nflGjoyHhc/dgC60dLQJTYJcRZTpnAGom0uqHeOVLw9UCoN96bFxkidIix7YfMwrD\nfU0pCHAwjo/7KygrcboTEmK89umoA2kqFowiB03V2nyuCWNFAhzk3lU3wyC+6jNM\nF0IkauEgQUM0aFWGALGgpM1ipFg6hXxsgUjWBu0cQ5TwAF14cKG0enoMVfJWOh45\npUCkj+wkrdDAGPcTY2VNlSfJkmOC06jmO56339XNHwKBgQDaCiJX702jl1hITw5s\nWuQFa0olZc5QtOrToUEZ3CySQif8XSli7PUzBdgcyvojqwy6iYMw/ZRR8JKjok0P\nU76N3xxl3me9XSaAk90hzzVlmlMbmdTL95fH2lGJkN0X4KFKy+jPPSBsmSwEe53Q\nvKIceK2gnK4htRdXobBc/rwDzwKBgQDtnxmls3bz/XG0rSREqGuGLG2vguDrdCfR\nYB6iJunhDH/KsW2xpTaAPJ0uVpBFIlCP1mfD2vujouB2fawwMT8C9plQ4CpT8Yis\nozg7CYq4ruteMxZ7lGW/2+9WNpGqS4g+UYTPwTxWw9J00/khStSy0b3mX35Jnug1\n0pAol0CFVwKBgDB3oDq7zx5WPiGUsTgU3Cr4NnsprjryfGCer8H311CLtCe87b43\nvimhWvDLjd7v3tx4RNlXBOlR+Ma3BToq+2i996oNTjIhyrU6KSWi0dPMAj1YbJ0K\nZIrgVM+ni/4KyM+/k/i9Nb/uLIKyl9oWlFKP4MibC3oirxWjs3h4h4KxAoGAH8iO\nJ6nPmWcnFGGsXjqg1zuOGFHLP/MzeEABGPNXiTCgzz3YTFCq75Ar/gy6E2U5nWOy\nUXIzAnpAx9ibdX7AzOarLzQstTmzbFQQq2TlVzqeZOU0dqcszPLgGooGBd9AhAVn\nXFqedYSP2+yWgCuAM8L2QaA4RiSpLrnRanyAttUCgYBYatKJp3eAEZPETjPRWM7X\nzhbsTj3jvXzHNSNYd4FOl3gjFiuWqmDt1keV6tsao03sxawvKHxTZC9tMADgBS9P\nf3xKnJS9N5PGlNrKRoOOuugi92C1U6WHK9I+m5yqzlkmgScApGZJgGwhBjpxY7pX\n0+j833i6Es0+4ip+ZMfWsQ==\n-----END PRIVATE KEY-----\n",
+      "role": "valid"
+    },
+    {
+      "kid": "test-rs256",
+      "alg": "RS256",
+      "use": "sig",
+      "purpose": "wrong: same kid/alg as the valid key but NOT in config, use for invalid-signature cases",
+      "privateJwk": {
+        "use": "sig",
+        "kty": "RSA",
+        "kid": "test-rs256",
+        "alg": "RS256",
+        "n": "sQDrLY3HUSobXfSwN-exYlCWhWOA8bYNQHL8cgLONRJriRDrdzmu72BoHOGMTTxGh3JYwlkSiHXQiSYuG8p92bFlmS02maY_YojWY8u_rOh6_uB_VnyQ4xAvZhJNRZ7xsZPvSAird9vZkRzt06ydsFtV8TvFNait-GKSat7qC_ef6DcJ2M_pK1Hk6sFCOe_ZT1g5YTUi4LARzqPhk5Ti6JaUbIfe4J5sHYwMz9SlieKua_HAzi_nG_PGpOmkWRwYnEoVl8SV-Itt79e3kMvI55bSRxaD14FKtXNagoH1XdLAXiMLQeOIsb5ZGyX_ay_inLJCqCvzhHbDo91UVXjAmQ",
+        "e": "AQAB",
+        "d": "O_Els62Z3EC4N99Pdf8-sR69erqxxily32qRV0Lf9lUgmbBjLWMZfPNXDsDLNLS-5cuxh0-G2TOcxXVqk_rFF93dnDwVi38jZAkXIYC0jqfET2BTf0R8BIlMo_J6vKMREqQYmnplJxgK2_vCBrckR78GocUuCffvwngPQaXv-ND4wH_YhbipGajpGU5FI6bTE16xUIEr3we_yu-lkAu7sCqP998yKrQLXjx6En_kITR6uH4dglQf-R88VCPENhsAIVJnDhibYnnrE1LK9c2wHWc-Fk6SYU0MO_Ahp_tCynCW_-Gd_U24onuPjoZExQL823LW-JQnTQ6QNxA5yQfxKQ",
+        "p": "y2H4LffmoZpzDK0i97Sv_wbKBkXiD3nWUNlv8m0LoYh70o3MWA-88Uz6rbcktIqBUVsUgVR-OzrWSNIrHrBZZKGOI2VK8yPxOVn_NEmOrfyjq6Whubm2wxL_5GEEIc0Frd2CdUtWSWqk1EfSEC2yseWqT6BPIqaxDg3l9ZbwwC8",
+        "q": "3svcnjglS-BMRtUZPs1dTcQeB2BpVVTcZbASFfTmLnuZqPNAMp05505vjF7FsECi535XbEVUuMK998ZU8_R7q4JgIDzcN5eF3QvM86o-oPAUH3AyFpeyJqPO0g-Ic9Tc1cdT29o52jVzDOMh4d5I6rHSJZr2Zq_7NyW0vHXX0bc",
+        "dp": "WGOReljckKsRCRdNtR1_x3Pp5OQGJPesXqLA9jjR7zfjqFQb1MGyOaRc5ZZMi3IOVY8h0DsqSQ9_BVLhjorRrtxPa66f7h9WvLgSI2U8bvz3HKf1K0Q823asY1KOeyohJ7i288b0DyAb1m4IKyPRH2NSqxxeiA6tsA_2Os-Ifd0",
+        "dq": "Q00Hvs-tDIeb4wW6U4tLtRMaExZfm0RAM4OFYxaQddgmaa_ZY7C07hd2gMucIgrUauNyWyVyW0GQiwlhXjQrK3r9uJ9J0o02Bbjr12tE8e6z1W9Z4hM-4Ic5EaFZkcvqTbWhslbwhOcCcxEligpQsny2w19VMV3VoCoGt6tNX28",
+        "qi": "Oe4aR-zzSsK9skts39gMM7oH_myHUmpcHWP6sGwcSyyCnkeJEeTAMrBKVXhdSjPgpW9fBYDm-Mi3VYNWQwFrarZx00Yz43W23rI_4PZLtHypMJA3hrqOyKXxSoTUo7dShLRi0IwEPF_dJtuSlYqEFVjlUJ8dddyYm71P5qOdtR0"
+      },
+      "privatePem": "-----BEGIN PRIVATE KEY-----\nMIIEvAIBADANBgkqhkiG9w0BAQEFAASCBKYwggSiAgEAAoIBAQCxAOstjcdRKhtd\n9LA357FiUJaFY4Dxtg1AcvxyAs41EmuJEOt3Oa7vYGgc4YxNPEaHcljCWRKIddCJ\nJi4byn3ZsWWZLTaZpj9iiNZjy7+s6Hr+4H9WfJDjEC9mEk1FnvGxk+9ICKt329mR\nHO3TrJ2wW1XxO8U1qK34YpJq3uoL95/oNwnYz+krUeTqwUI579lPWDlhNSLgsBHO\no+GTlOLolpRsh97gnmwdjAzP1KWJ4q5r8cDOL+cb88ak6aRZHBicShWXxJX4i23v\n17eQy8jnltJHFoPXgUq1c1qCgfVd0sBeIwtB44ixvlkbJf9rL+KcskKoK/OEdsOj\n3VRVeMCZAgMBAAECggEAO/Els62Z3EC4N99Pdf8+sR69erqxxily32qRV0Lf9lUg\nmbBjLWMZfPNXDsDLNLS+5cuxh0+G2TOcxXVqk/rFF93dnDwVi38jZAkXIYC0jqfE\nT2BTf0R8BIlMo/J6vKMREqQYmnplJxgK2/vCBrckR78GocUuCffvwngPQaXv+ND4\nwH/YhbipGajpGU5FI6bTE16xUIEr3we/yu+lkAu7sCqP998yKrQLXjx6En/kITR6\nuH4dglQf+R88VCPENhsAIVJnDhibYnnrE1LK9c2wHWc+Fk6SYU0MO/Ahp/tCynCW\n/+Gd/U24onuPjoZExQL823LW+JQnTQ6QNxA5yQfxKQKBgQDLYfgt9+ahmnMMrSL3\ntK//BsoGReIPedZQ2W/ybQuhiHvSjcxYD7zxTPqttyS0ioFRWxSBVH47OtZI0ise\nsFlkoY4jZUrzI/E5Wf80SY6t/KOrpaG5ubbDEv/kYQQhzQWt3YJ1S1ZJaqTUR9IQ\nLbKx5apPoE8iprEODeX1lvDALwKBgQDey9yeOCVL4ExG1Rk+zV1NxB4HYGlVVNxl\nsBIV9OYue5mo80AynTnnTm+MXsWwQKLnfldsRVS4wr33xlTz9HurgmAgPNw3l4Xd\nC8zzqj6g8BQfcDIWl7Imo87SD4hz1NzVx1Pb2jnaNXMM4yHh3kjqsdIlmvZmr/s3\nJbS8ddfRtwKBgFhjkXpY3JCrEQkXTbUdf8dz6eTkBiT3rF6iwPY40e8346hUG9TB\nsjmkXOWWTItyDlWPIdA7KkkPfwVS4Y6K0a7cT2uun+4fVry4EiNlPG789xyn9StE\nPNt2rGNSjnsqISe4tvPG9A8gG9ZuCCsj0R9jUqscXogOrbAP9jrPiH3dAoGAQ00H\nvs+tDIeb4wW6U4tLtRMaExZfm0RAM4OFYxaQddgmaa/ZY7C07hd2gMucIgrUauNy\nWyVyW0GQiwlhXjQrK3r9uJ9J0o02Bbjr12tE8e6z1W9Z4hM+4Ic5EaFZkcvqTbWh\nslbwhOcCcxEligpQsny2w19VMV3VoCoGt6tNX28CgYA57hpH7PNKwr2yS2zf2Awz\nugf+bIdSalwdY/qwbBxLLIKeR4kR5MAysEpVeF1KM+Clb18FgOb4yLdVg1ZDAWtq\ntnHTRjPjdbbesj/g9ku0fKkwkDeGuo7IpfFKhNSjt1KEtGLQjAQ8X90m25KVioQV\nWOVQnx113JibvU/mo521HQ==\n-----END PRIVATE KEY-----\n",
+      "role": "wrong"
+    },
+    {
+      "kid": "fail-rs256",
+      "alg": "RS256",
+      "use": "sig",
+      "purpose": "fail: public part is in failJWKS",
+      "privateJwk": {
+        "use": "sig",
+        "kty": "RSA",
+        "kid": "fail-rs256",
+        "alg": "RS256",
+        "n": "w4-Zip3NBPAR5_fk7qNqseUxkSX2_hAdmHZSyonGe0Ijan9-BrUvaXAp0DfKIiHiJQ-mXavpHl04HepTFqcC7zH6lRGxtZPVoHKygnaaEM4xRUsPEiuZSVJj8Qp-8YQZoS1nZyhxI7N0bakOiBnN37qTg_3bcl7bJ3E8p6UQsZCkGAduUeAdwNFxiSih6OyQHxpM-9ZwxvAydfb8dYDZqo7GlRgWVfW1VG7eFtHiJE7--PyPg4btexVA4vjbZJ2bx4NBDamtWv_WleAUnR1PbXy0qaXbQVV1Nld7UId8sJJanOOtYIFXfSljPoDfyE7ed76uFKHIoko6VPTyNR3C2Q",
+        "e": "AQAB",
+        "d": "OWIlNUIJm1XQg0c_03B7SdkNeuBvgex7qrWppInaBmgJWWIwukonL-K8Oj9snihgIezeLeVYYdMLuOd92wtFtqdtNpm7EiNfj5WoYNTpb135ojIcqYHGmHfHIL8qMbdIB_35NhFtZYLuepEdVP1xZiFq0NPINV61IvU8zZqHc_qQKYYe7xXOQK5UAjuAu-P8NMdyPfHNhBTJYoNtr5uFyVkzHDOEkzmhwHUxVs6_mLu0mh1Av-YrPIK5ZUX8k5Zgz-F4k1pd7med4_XxarnrgIiOChdKIzvulB01Lo58flqRqF7IlfFm64ufw92jmOsuKB4KxTDdsR6V2DVM1J2k8w",
+        "p": "8NBskPgajugkzln1UKbOsmDuNeLuF6cbANCSxEhByetkI1EGKkt0T4SyjUYLuFebg8UBfTOaBEQAtczi9svwZYm5B0MYJ9uRo-ciF1aILdXZBX8C1hhBMXrUESnr-KKEybXTbDByLcGtna7u51MQ_znEGUvTUbBPwKz6S1ef9-c",
+        "q": "z-ShuJKxAZIsBOvww3puUuFC2N1BTq63EaO63aWQ1UE08tc_ci9Ixk28dv6vx7WB2wo1g4ssIqsMxS5BX1-q8zzZALse05jFAmzE6Btpzb1P5yz2SOtPR63N_E72DSVa6pS4xH1NqK2VwMMMuQLmTbB5a9OMMQQ5ydhJf9d2Fz8",
+        "dp": "MbkXcaeI9FECqIjymkCXFUXmacH9n2ylqrlmVJkG3IZ6GsC0IS-LSJABviHkcZ_FQKQA9rUc7ByOePthMcxSSuTxC4rTBgfUPp-O7nqzi6NIOFZNY5-Gdo0CFLkvPBtyh6O_j-tA6CnBi3l_YsxICisHTqHVdFyPWx1cYQoqwak",
+        "dq": "VeH7tUZUfXOnX7kg04CGhxKsDO8KhbjDxDPBhMNbG94-Q3wMp91E0TdX_kik0Xn4VUbYaKlb6E6FjgfX1dCtzKJ8e0LSL1PTP3czuTdp9CabFcOLUwBy1gfFKtBr8W5XKsWZtwKUzHQ5g1KQtPWvsrSO1K6mIbG_NdV2N6wJCv0",
+        "qi": "Urnvm9a02cGxuiJ9_IixqiDp8Rwak5pc9jmIWzWzW3OTY0ZqOlgxQZ5a3y83_PWbKVzOFWtkvFMczPGGiqfE6wbubHMqE-q07F3YhvxUoEaPUPQs6umh0kHDHdSJsofsOsfXSiFgoWDF5QNCP1jEOYTmOocOlxuf98bFMDQ6whE"
+      },
+      "privatePem": "-----BEGIN PRIVATE KEY-----\nMIIEvAIBADANBgkqhkiG9w0BAQEFAASCBKYwggSiAgEAAoIBAQDDj5mKnc0E8BHn\n9+Tuo2qx5TGRJfb+EB2YdlLKicZ7QiNqf34GtS9pcCnQN8oiIeIlD6Zdq+keXTgd\n6lMWpwLvMfqVEbG1k9WgcrKCdpoQzjFFSw8SK5lJUmPxCn7xhBmhLWdnKHEjs3Rt\nqQ6IGc3fupOD/dtyXtsncTynpRCxkKQYB25R4B3A0XGJKKHo7JAfGkz71nDG8DJ1\n9vx1gNmqjsaVGBZV9bVUbt4W0eIkTv74/I+Dhu17FUDi+NtknZvHg0ENqa1a/9aV\n4BSdHU9tfLSppdtBVXU2V3tQh3ywklqc461ggVd9KWM+gN/ITt53vq4UociiSjpU\n9PI1HcLZAgMBAAECggEAOWIlNUIJm1XQg0c/03B7SdkNeuBvgex7qrWppInaBmgJ\nWWIwukonL+K8Oj9snihgIezeLeVYYdMLuOd92wtFtqdtNpm7EiNfj5WoYNTpb135\nojIcqYHGmHfHIL8qMbdIB/35NhFtZYLuepEdVP1xZiFq0NPINV61IvU8zZqHc/qQ\nKYYe7xXOQK5UAjuAu+P8NMdyPfHNhBTJYoNtr5uFyVkzHDOEkzmhwHUxVs6/mLu0\nmh1Av+YrPIK5ZUX8k5Zgz+F4k1pd7med4/XxarnrgIiOChdKIzvulB01Lo58flqR\nqF7IlfFm64ufw92jmOsuKB4KxTDdsR6V2DVM1J2k8wKBgQDw0GyQ+BqO6CTOWfVQ\nps6yYO414u4XpxsA0JLESEHJ62QjUQYqS3RPhLKNRgu4V5uDxQF9M5oERAC1zOL2\ny/BlibkHQxgn25Gj5yIXVogt1dkFfwLWGEExetQRKev4ooTJtdNsMHItwa2dru7n\nUxD/OcQZS9NRsE/ArPpLV5/35wKBgQDP5KG4krEBkiwE6/DDem5S4ULY3UFOrrcR\no7rdpZDVQTTy1z9yL0jGTbx2/q/HtYHbCjWDiywiqwzFLkFfX6rzPNkAux7TmMUC\nbMToG2nNvU/nLPZI609Hrc38TvYNJVrqlLjEfU2orZXAwwy5AuZNsHlr04wxBDnJ\n2El/13YXPwKBgDG5F3GniPRRAqiI8ppAlxVF5mnB/Z9spaq5ZlSZBtyGehrAtCEv\ni0iQAb4h5HGfxUCkAPa1HOwcjnj7YTHMUkrk8QuK0wYH1D6fju56s4ujSDhWTWOf\nhnaNAhS5Lzwbcoejv4/rQOgpwYt5f2LMSAorB06h1XRcj1sdXGEKKsGpAoGAVeH7\ntUZUfXOnX7kg04CGhxKsDO8KhbjDxDPBhMNbG94+Q3wMp91E0TdX/kik0Xn4VUbY\naKlb6E6FjgfX1dCtzKJ8e0LSL1PTP3czuTdp9CabFcOLUwBy1gfFKtBr8W5XKsWZ\ntwKUzHQ5g1KQtPWvsrSO1K6mIbG/NdV2N6wJCv0CgYBSue+b1rTZwbG6In38iLGq\nIOnxHBqTmlz2OYhbNbNbc5NjRmo6WDFBnlrfLzf89ZspXM4Va2S8UxzM8YaKp8Tr\nBu5scyoT6rTsXdiG/FSgRo9Q9Czq6aHSQcMd1Imyh+w6x9dKIWChYMXlA0I/WMQ5\nhOY6hw6XG5/3xsUwNDrCEQ==\n-----END PRIVATE KEY-----\n",
+      "role": "fail"
+    },
+    {
+      "kid": "test-ps256",
+      "alg": "PS256",
+      "use": "sig",
+      "purpose": "valid: public part is in passJWKS",
+      "privateJwk": {
+        "use": "sig",
+        "kty": "RSA",
+        "kid": "test-ps256",
+        "alg": "PS256",
+        "n": "rIEDadBuP0tvTRdrCKNePHFTki5qttga7UruRjxvMTTlMO6FpKc_qBuKo1Aq6r0AII2lNF1Ynfw7e0CZkpe5IKsGEq5cjNy0idFxRd0SUm7WNUgyTUUx2y2Z-v1Uvf6T_jrKwMbnJzXPc0ypf5v7VuX-Ey2QB4CmY0hXaTrfdUFFD6Oltg1EU3ghW8xfdANpfl9zvFb6dLkvr85UZk87AHnnevhSoLgfn5DlgWY38KomHqt-t1rAjBc_If7JdUSLfkQImhCQcU0AnZXOym6IkCXhqJiYhlVL6YbmXmTwgEHptxuo1zGbZJHFiQooAVccuN83bDmd1Ptu8NC-7pVDuQ",
+        "e": "AQAB",
+        "d": "SdCk8MT3QA9b752LN_WMMAoATEefc2Ey2IJdRmG65M_xGMigGE5W72zlnK-DxdGdOdDStf8RmfziSQHiFTfmSGPWY-0HfmE8wdKFCXOpUOvLrp4XpDftNxAi2SNI_Unv8vQeaXJTXFRq0jgmOYw59zvQRk2TWZqD2G0OtmEyWH4jBR6zapPTq7KKZffYFwki8Wkgm_k4FpsTu6WaIh30C3Kn2prNWC1xa4VGAq5xEAz6Bl_BXRJtxuZuAFTEb96l0bnQa51PgwcEn75OuF8C_10phmhvE6yGlqkueKfiq5NJ-X0yCj4-5StuTBOBvPL7GX1BkhhZ71zHUyQZddwKdw",
+        "p": "ytYNaeGi9U8FeQXR7683p3AFv3Cv_9yb0jFHc9F0bhm4BMJ5hGJjlDjmeeSrhIBRJ9wuzUCc93ZmSv3p5HmwzA81foVKEMrfxpkW0YhkU7fdSDRE5I7iVWy9GKO3l0WHXWVtJOwF-9lhFJrkjKUmx-4109un1rJAO_eIa0UqF_c",
+        "q": "2be5kN_fxQYGdFo_jvLl8sn_sgMuaCKlOWSSK-Qav_Zf7E2sulfYym9TuZzTWcbuyPHu311IivAyp6BnEFQ4aeY3fBZpcJSEFDHwcNf3lJ_B43pqidwOu26umVYveGP3xhCFCMqn8NlZ_CjcGZQBC1MIHdwJczDkdq1kWKoodc8",
+        "dp": "leV6JDVLaF3tfXJ_otGqH2L53HA6oKs3vC4Oz9iKYpM_GsVdaCgNzwv9xzbmShVJ5Fsjeyu01Gv7TJA4uU_1B9h1f_qgsag7l1irNE3HVtcaALIf94hgWyDw3bSfiHspfivmbNK_2U7cH44YOJgUAMxZmydI8bDpJ2fWuO90HCE",
+        "dq": "mKzUPpogC8RL5nAbPh1rz7SD0MuWUYRqJTM3pfvSHmehoM5foFVWO6-SIQmu1LhCXzv5bT23T2ddvlsnqzXEUc8Vfbkhu8cKUDctC5UHk3vstZ708zQUSLA3VGQx6dUAvi57fEzRNH7XMZNdtboqeUyC1p2lKthQfkDdq6e3s9U",
+        "qi": "yn3mVMSGW_EMhlbYr5Uma9xweaAYv6ryMYyyMqOo1Yy88Wo5PcOZPpM9huYRUHKkvgoKBqmG_qBs_RzAcs-7_ttORuy3EIZbHf-s7AMqVnAHevRIYIWYCt5iuhRD09ropYy8mHKmc5jlgMDSAG28eWqJpMenjPja6RYAWPZew-c"
+      },
+      "privatePem": "-----BEGIN PRIVATE KEY-----\nMIIEvwIBADANBgkqhkiG9w0BAQEFAASCBKkwggSlAgEAAoIBAQCsgQNp0G4/S29N\nF2sIo148cVOSLmq22BrtSu5GPG8xNOUw7oWkpz+oG4qjUCrqvQAgjaU0XVid/Dt7\nQJmSl7kgqwYSrlyM3LSJ0XFF3RJSbtY1SDJNRTHbLZn6/VS9/pP+OsrAxucnNc9z\nTKl/m/tW5f4TLZAHgKZjSFdpOt91QUUPo6W2DURTeCFbzF90A2l+X3O8Vvp0uS+v\nzlRmTzsAeed6+FKguB+fkOWBZjfwqiYeq363WsCMFz8h/sl1RIt+RAiaEJBxTQCd\nlc7KboiQJeGomJiGVUvphuZeZPCAQem3G6jXMZtkkcWJCigBVxy43zdsOZ3U+27w\n0L7ulUO5AgMBAAECggEASdCk8MT3QA9b752LN/WMMAoATEefc2Ey2IJdRmG65M/x\nGMigGE5W72zlnK+DxdGdOdDStf8RmfziSQHiFTfmSGPWY+0HfmE8wdKFCXOpUOvL\nrp4XpDftNxAi2SNI/Unv8vQeaXJTXFRq0jgmOYw59zvQRk2TWZqD2G0OtmEyWH4j\nBR6zapPTq7KKZffYFwki8Wkgm/k4FpsTu6WaIh30C3Kn2prNWC1xa4VGAq5xEAz6\nBl/BXRJtxuZuAFTEb96l0bnQa51PgwcEn75OuF8C/10phmhvE6yGlqkueKfiq5NJ\n+X0yCj4+5StuTBOBvPL7GX1BkhhZ71zHUyQZddwKdwKBgQDK1g1p4aL1TwV5BdHv\nrzencAW/cK//3JvSMUdz0XRuGbgEwnmEYmOUOOZ55KuEgFEn3C7NQJz3dmZK/enk\nebDMDzV+hUoQyt/GmRbRiGRTt91INETkjuJVbL0Yo7eXRYddZW0k7AX72WEUmuSM\npSbH7jXT26fWskA794hrRSoX9wKBgQDZt7mQ39/FBgZ0Wj+O8uXyyf+yAy5oIqU5\nZJIr5Bq/9l/sTay6V9jKb1O5nNNZxu7I8e7fXUiK8DKnoGcQVDhp5jd8FmlwlIQU\nMfBw1/eUn8HjemqJ3A67bq6ZVi94Y/fGEIUIyqfw2Vn8KNwZlAELUwgd3AlzMOR2\nrWRYqih1zwKBgQCV5XokNUtoXe19cn+i0aofYvnccDqgqze8Lg7P2Ipikz8axV1o\nKA3PC/3HNuZKFUnkWyN7K7TUa/tMkDi5T/UH2HV/+qCxqDuXWKs0TcdW1xoAsh/3\niGBbIPDdtJ+Ieyl+K+Zs0r/ZTtwfjhg4mBQAzFmbJ0jxsOknZ9a473QcIQKBgQCY\nrNQ+miALxEvmcBs+HWvPtIPQy5ZRhGolMzel+9IeZ6Ggzl+gVVY7r5IhCa7UuEJf\nO/ltPbdPZ12+WyerNcRRzxV9uSG7xwpQNy0LlQeTe+y1nvTzNBRIsDdUZDHp1QC+\nLnt8TNE0ftcxk121uip5TILWnaUq2FB+QN2rp7ez1QKBgQDKfeZUxIZb8QyGVtiv\nlSZr3HB5oBi/qvIxjLIyo6jVjLzxajk9w5k+kz2G5hFQcqS+CgoGqYb+oGz9HMBy\nz7v+205G7LcQhlsd/6zsAypWcAd69EhghZgK3mK6FEPT2uiljLyYcqZzmOWAwNIA\nbbx5aomkx6eM+NrpFgBY9l7D5w==\n-----END PRIVATE KEY-----\n",
+      "role": "valid"
+    },
+    {
+      "kid": "test-ps256",
+      "alg": "PS256",
+      "use": "sig",
+      "purpose": "wrong: same kid/alg as the valid key but NOT in config, use for invalid-signature cases",
+      "privateJwk": {
+        "use": "sig",
+        "kty": "RSA",
+        "kid": "test-ps256",
+        "alg": "PS256",
+        "n": "xUYNHgw4tj0p3mtuFaQVP4BesDnVeiXm9HzWJZ4-k1Tg7WRBNM-aMAac-oVDkG0jdBb5TA60PlWN72aYbzaad9t2I9BHtw2SB73ZjT0NwlQFFQ-iIZw7guxrQrCc7Ssqc_mUUeXDS2ED4tXoE4hJchaV9a00FBuN7XMhunQ20QPYizrcRJF1_SJtcWnEiBcr6PYWVun-p6YyjSR2rwoLxUqMcA45huwiB11j3G-nPYfvKgEKphq1CvgUPwT9wehYlzh9XromaYLo-Q8isTxfTfikwJOCJ2-gjbLMAIz8p2y0fs5YqmR14zk8kbAGEIeMpzm9n1GkAvnoovlyLQbhcQ",
+        "e": "AQAB",
+        "d": "X1bYlhIAAosSxgyTel__aN4oZPC-bDcPJE-Ey09sHJYj0nbmUJiYgudfTG_FVHJ6dOt5djmRAKMmYnHp762q_4wPz4Ukc6JaVeV505mTIbyrbB9PEwFHfaG2wNdMMA7xiHUxKldph--OCj2o2G_AVyP1O3OGvMUIVZ6TyWHK8D4bXLU8o3aty6wbOlTt4s96VohtSNdeVB4Cngjxb4KpNzvT_H1eSl8wwgSSxqh_145-GHtrmPU1KtRGCqXssPiX87RQ61OozGv8YngIPcjF7_-EY3ZMegW4OAnSpzl4OHKbFHNABIfjeGejZo1HVqObTge2ZF4S0aCYnRHhSlrWxQ",
+        "p": "4Ij2xtPrkT_KoP4uzNYa51Dj_FtBqEBBD7MQsM-zItw4nI7hKD1f-L0snZXi-9lpzsS7oWgoZ3uck7RDSjz4Vke0QQPWR7AU_7bsedynnCx9hI3eSOfk-9X94gsObNCEgtalZNkl95HxCnTIYtHJ9zYyr1LpniNuns0eFqqbgM8",
+        "q": "4Osavx7PJy8MuGCjnHP050vrHM9Nl8WglfSqGOjJihQFRyURJNlp7jI_SNDQ8nwxahfHdZr0WMtkMSOls01JXNuFZQV-KmzdWwRlrLQUtDAbVfjELUqc9vfRRzk_8UJ4uP_cjUysliBflIyd8QQ3BnJ7d06PhWUMjShy61p9ib8",
+        "dp": "gA9dv_SqDAN4C-4svwL2ASvve8SIY--Rq-STBmTPZHh5iUEsRYkLrZAnXBFajg1n_VfTM7F2Kd8kZFGRd0viz0LCGbqYgfZ5Y4buxGoG5lmxlOJc_vPTc5aO4Fcx-PnMOds2JZh7wQFpmm8Uwten-ujca4Y8W8cVlliiaocPfZ0",
+        "dq": "K-2_S5S44O5PjbNSQTxkmMg7I2VZwkrXEnK2xiaxNkaywTJ8JrZP-jXWJmKibLnU7OO4EUAyeSVAbFiKBHsT2Q8G_rQT8DVTBnPVZ-XEJW0_6YqsxivMfG_qb_6-fmB9M6TFbtOK4cdw45KTRn-MP7YcZzDw1xzlVqyPxWfnHQ",
+        "qi": "yDGnwojoQcbC53Sg7Cfb9s9KbJWXi53zXE-tsR1qmCy25XCqS7BKTLyU0TDFKbEDg-KT2DG8CQasgBz1zGST8GQt4eUB7h5Vk523VFsgddXdGaD21iK3nu5Cg0cmArKXT3TYtvYaWsrOZyAcA9DsZ-a19hjtKFW6LWtQ5lykmO4"
+      },
+      "privatePem": "-----BEGIN PRIVATE KEY-----\nMIIEvAIBADANBgkqhkiG9w0BAQEFAASCBKYwggSiAgEAAoIBAQDFRg0eDDi2PSne\na24VpBU/gF6wOdV6Jeb0fNYlnj6TVODtZEE0z5owBpz6hUOQbSN0FvlMDrQ+VY3v\nZphvNpp323Yj0Ee3DZIHvdmNPQ3CVAUVD6IhnDuC7GtCsJztKypz+ZRR5cNLYQPi\n1egTiElyFpX1rTQUG43tcyG6dDbRA9iLOtxEkXX9Im1xacSIFyvo9hZW6f6npjKN\nJHavCgvFSoxwDjmG7CIHXWPcb6c9h+8qAQqmGrUK+BQ/BP3B6FiXOH1euiZpguj5\nDyKxPF9N+KTAk4Inb6CNsswAjPynbLR+zliqZHXjOTyRsAYQh4ynOb2fUaQC+eii\n+XItBuFxAgMBAAECggEAX1bYlhIAAosSxgyTel//aN4oZPC+bDcPJE+Ey09sHJYj\n0nbmUJiYgudfTG/FVHJ6dOt5djmRAKMmYnHp762q/4wPz4Ukc6JaVeV505mTIbyr\nbB9PEwFHfaG2wNdMMA7xiHUxKldph++OCj2o2G/AVyP1O3OGvMUIVZ6TyWHK8D4b\nXLU8o3aty6wbOlTt4s96VohtSNdeVB4Cngjxb4KpNzvT/H1eSl8wwgSSxqh/145+\nGHtrmPU1KtRGCqXssPiX87RQ61OozGv8YngIPcjF7/+EY3ZMegW4OAnSpzl4OHKb\nFHNABIfjeGejZo1HVqObTge2ZF4S0aCYnRHhSlrWxQKBgQDgiPbG0+uRP8qg/i7M\n1hrnUOP8W0GoQEEPsxCwz7Mi3DicjuEoPV/4vSydleL72WnOxLuhaChne5yTtENK\nPPhWR7RBA9ZHsBT/tux53KecLH2Ejd5I5+T71f3iCw5s0ISC1qVk2SX3kfEKdMhi\n0cn3NjKvUumeI26ezR4WqpuAzwKBgQDg6xq/Hs8nLwy4YKOcc/TnS+scz02XxaCV\n9KoY6MmKFAVHJREk2WnuMj9I0NDyfDFqF8d1mvRYy2QxI6WzTUlc24VlBX4qbN1b\nBGWstBS0MBtV+MQtSpz299FHOT/xQni4/9yNTKyWIF+UjJ3xBDcGcnt3To+FZQyN\nKHLrWn2JvwKBgQCAD12/9KoMA3gL7iy/AvYBK+97xIhj75Gr5JMGZM9keHmJQSxF\niQutkCdcEVqODWf9V9MzsXYp3yRkUZF3S+LPQsIZupiB9nljhu7EagbmWbGU4lz+\n89Nzlo7gVzH4+cw52zYlmHvBAWmabxTC16f66NxrhjxbxxWWWKJqhw99nQJ/K+2/\nS5S44O5PjbNSQTxkmMg7I2VZwkrXEnK2xiaxNkaywTJ8JrZP+jXWJmKibLnU7OO4\nEUAyeSVAbFiKBHsT2Q8G/rQT8DVTBnPVZ+XEJW0/6YqsxivMfG/qb/6+fmB9M6TF\nbtOK4cdw45KTRn+MP7YcZzDw1xzlVqyPxWfnHQKBgQDIMafCiOhBxsLndKDsJ9v2\nz0pslZeLnfNcT62xHWqYLLblcKpLsEpMvJTRMMUpsQOD4pPYMbwJBqyAHPXMZJPw\nZC3h5QHuHlWTnbdUWyB11d0ZoPbWIree7kKDRyYCspdPdNi29hpays5nIBwD0Oxn\n5rX2GO0oVbota1DmXKSY7g==\n-----END PRIVATE KEY-----\n",
+      "role": "wrong"
+    },
+    {
+      "kid": "fail-ps256",
+      "alg": "PS256",
+      "use": "sig",
+      "purpose": "fail: public part is in failJWKS",
+      "privateJwk": {
+        "use": "sig",
+        "kty": "RSA",
+        "kid": "fail-ps256",
+        "alg": "PS256",
+        "n": "va-NUJltb4dMWgrqYSV88HmvHemyoWKKiVgUkIkIXuMPtbxsUkQIaj2nN5NEqtY7tzuUFKXE0EL8w60ioPrmD0vAfU7yQxWMHP-ZU2KKK9CXccujbe-o4T8RqCJyOt1PKHoMkYAitcCyLlyPlY-lAMi1wZFkNZAiV223fnPNV8fXioxwPcsXbg07ioxXUKYHIftlkaIwt2LGjtxSgGdY-kcYSQ93z7ghkQ12Y11VfZItPjQIfn4wJ245ReHezXh_D5cfcCTD6U2jJoWZE3X56ozU4gA-xHsbl4yUmHTYUDRPQGMCNwvRch21L8fgEY3pTXSRkaw8UA-D9JkD9O0LeQ",
+        "e": "AQAB",
+        "d": "J3YYDgZ9L9CT37-ZlvA3l8eY2L4_fTeE3qHGVXNMnIDcSdCTMGIa5g9BdFxc0rWS4sGwQsNhuHnXH9Yq-BZ6OgBmYStFVxNqfLXn7eL4H7lbaD8XFs3e8k0unS3dWcWkrCUH7FUd43XdG6wB6vlhOFKJDWXz1PjRTCL1I4dv1qzOuscyV8aQDoDKMkw-DMpIRdsrXS2-h20eHrnBrygKGoFo_hjSbkuGOQAE8xWVFQhh7zEmhRjquUCIIh62QBA2T7fPSFhOkCincd3zFexNA29iR4_7LY40wN3PYUnIDu9SKYANBEnbwd-oKKRXmSrxraEIzQUp3wIS6PESRjIU6Q",
+        "p": "1Po_OvFJHoWDpWpKU9z6YK6hjYQ5hf-1UlAgpqJpiz7vgq_jNM1BsO1e2DL1rTAIDHg_M3d6UOIvKXlXTQnlmYbBMR_DSG9GJHxZR4ni1Z_FDHe9MgtWuiN1arFxCk8JVUKTWqdBcBFlafNhD7X0wMPI68SCEwGd8yw_XFXUzB8",
+        "q": "5ADP8oLUhG-ZrwDa7GmP_bi43j37WuUfn89HD6D5Ar8k5aImzn-qcQFMMSbIBAijuJvWweh-tkJeZIG4MIY0B78sPzNcIfqNCpP9lZ-q5TUuC6exqt5LNHHTo3EAP9ozB6U4HiXzAxY5s5cyH03EveBBNsFy4pcvZf2QO_hjtWc",
+        "dp": "F1btQvpaNvwOtzv0tUgMMDgzAB0zaJnjNwgM6_X0dwwIl1vLHGg6ALeiozLCdZ5D44nx8yPuxZpj7LmddZXWEYMQ_N8sOW3oU-tEpXBY6Ww-3eTpWOihMnjcTzru1mBe93b6Sv71TuC5Kmk_g8c-8TkDdcLtNkQBGTsKHoZRcaU",
+        "dq": "0XTllBYYgam8d4bDl5fKjf2a55_tP61phfh3gaYR3DIZBVQXbnDd9X6JrkXATeRZ84hGnFCnx2vlJ1P8D6faOJupXE4kf5qa43Lc7Q2Hg5V9PXvKvfwE_qLrGCUBY6diZc2kZh3ax6UtUQy_IP7ilMRlZJYGop7dDkcIr-8aOlU",
+        "qi": "u2_KZfZqg2F_Q1FmuY0tXyHV4RoZ9h7vUWRRzuUt6vi-4cbO2o2SUHaXSluf9G-c8iiojV3g4CncRVukXXBa5JfN7kCI4qHRfbiMDBSeyotu-VK-4vfOWyicVnYQ7DG_EWD9kKTm3rv4G7Nz7xeuz77wAeKtasSrTo7YeRAfDKA"
+      },
+      "privatePem": "-----BEGIN PRIVATE KEY-----\nMIIEvgIBADANBgkqhkiG9w0BAQEFAASCBKgwggSkAgEAAoIBAQC9r41QmW1vh0xa\nCuphJXzwea8d6bKhYoqJWBSQiQhe4w+1vGxSRAhqPac3k0Sq1ju3O5QUpcTQQvzD\nrSKg+uYPS8B9TvJDFYwc/5lTYoor0Jdxy6Nt76jhPxGoInI63U8oegyRgCK1wLIu\nXI+Vj6UAyLXBkWQ1kCJXbbd+c81Xx9eKjHA9yxduDTuKjFdQpgch+2WRojC3YsaO\n3FKAZ1j6RxhJD3fPuCGRDXZjXVV9ki0+NAh+fjAnbjlF4d7NeH8Plx9wJMPpTaMm\nhZkTdfnqjNTiAD7EexuXjJSYdNhQNE9AYwI3C9FyHbUvx+ARjelNdJGRrDxQD4P0\nmQP07Qt5AgMBAAECggEAJ3YYDgZ9L9CT37+ZlvA3l8eY2L4/fTeE3qHGVXNMnIDc\nSdCTMGIa5g9BdFxc0rWS4sGwQsNhuHnXH9Yq+BZ6OgBmYStFVxNqfLXn7eL4H7lb\naD8XFs3e8k0unS3dWcWkrCUH7FUd43XdG6wB6vlhOFKJDWXz1PjRTCL1I4dv1qzO\nuscyV8aQDoDKMkw+DMpIRdsrXS2+h20eHrnBrygKGoFo/hjSbkuGOQAE8xWVFQhh\n7zEmhRjquUCIIh62QBA2T7fPSFhOkCincd3zFexNA29iR4/7LY40wN3PYUnIDu9S\nKYANBEnbwd+oKKRXmSrxraEIzQUp3wIS6PESRjIU6QKBgQDU+j868UkehYOlakpT\n3PpgrqGNhDmF/7VSUCCmommLPu+Cr+M0zUGw7V7YMvWtMAgMeD8zd3pQ4i8peVdN\nCeWZhsExH8NIb0YkfFlHieLVn8UMd70yC1a6I3VqsXEKTwlVQpNap0FwEWVp82EP\ntfTAw8jrxIITAZ3zLD9cVdTMHwKBgQDkAM/ygtSEb5mvANrsaY/9uLjePfta5R+f\nz0cPoPkCvyTloibOf6pxAUwxJsgECKO4m9bB6H62Ql5kgbgwhjQHvyw/M1wh+o0K\nk/2Vn6rlNS4Lp7Gq3ks0cdOjcQA/2jMHpTgeJfMDFjmzlzIfTcS94EE2wXLily9l\n/ZA7+GO1ZwKBgBdW7UL6Wjb8Drc79LVIDDA4MwAdM2iZ4zcIDOv19HcMCJdbyxxo\nOgC3oqMywnWeQ+OJ8fMj7sWaY+y5nXWV1hGDEPzfLDlt6FPrRKVwWOlsPt3k6Vjo\noTJ43E867tZgXvd2+kr+9U7guSppP4PHPvE5A3XC7TZEARk7Ch6GUXGlAoGBANF0\n5ZQWGIGpvHeGw5eXyo39muef7T+taYX4d4GmEdwyGQVUF25w3fV+ia5FwE3kWfOI\nRpxQp8dr5SdT/A+n2jibqVxOJH+amuNy3O0Nh4OVfT17yr38BP6i6xglAWOnYmXN\npGYd2selLVEMvyD+4pTEZWSWBqKe3Q5HCK/vGjpVAoGBALtvymX2aoNhf0NRZrmN\nLV8h1eEaGfYe71FkUc7lLer4vuHGztqNklB2l0pbn/RvnPIoqI1d4OAp3EVbpF1w\nWuSXze5AiOKh0X24jAwUnsqLbvlSvuL3zlsonFZ2EOwxvxFg/ZCk5t67+Buzc+8X\nrs++8AHirWrEq06O2HkQHwyg\n-----END PRIVATE KEY-----\n",
+      "role": "fail"
+    },
+    {
+      "kid": "test-es256",
+      "alg": "ES256",
+      "use": "sig",
+      "purpose": "valid: public part is in passJWKS",
+      "privateJwk": {
+        "use": "sig",
+        "kty": "EC",
+        "kid": "test-es256",
+        "crv": "P-256",
+        "alg": "ES256",
+        "x": "H29YeRGg1hVzXQtRt511BCbWS3XL8vhRYjArF44UfHs",
+        "y": "U2NgRQ9C6uj7Bl2WNZT5Zzfouy7792HR_BE-7g56Hos",
+        "d": "nHro814qSz0RMPS_09evwZjkjKz2L7oju9FnBohVCpU"
+      },
+      "privatePem": "-----BEGIN PRIVATE KEY-----\nMIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgnHro814qSz0RMPS/\n09evwZjkjKz2L7oju9FnBohVCpWhRANCAAQfb1h5EaDWFXNdC1G3nXUEJtZLdcvy\n+FFiMCsXjhR8e1NjYEUPQuro+wZdljWU+Wc36Lsu+/dh0fwRPu4Oeh6L\n-----END PRIVATE KEY-----\n",
+      "publicDerB64": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEH29YeRGg1hVzXQtRt511BCbWS3XL8vhRYjArF44UfHtTY2BFD0Lq6PsGXZY1lPlnN+i7Lvv3YdH8ET7uDnoeiw==",
+      "role": "valid"
+    },
+    {
+      "kid": "test-es256",
+      "alg": "ES256",
+      "use": "sig",
+      "purpose": "wrong: same kid/alg as the valid key but NOT in config, use for invalid-signature cases",
+      "privateJwk": {
+        "use": "sig",
+        "kty": "EC",
+        "kid": "test-es256",
+        "crv": "P-256",
+        "alg": "ES256",
+        "x": "1TF5xGWq6nzjbSXj1YCORTVqMJbe47toTe95TdJD4Yg",
+        "y": "WsrZs4S8fu5qDtHOCN8kopJj6AQ74bOYQ3R80pNW2L8",
+        "d": "SpWgcOfw2zF-mBlQEQDV3NmMIgNKmkqhRbj-1O09HnA"
+      },
+      "privatePem": "-----BEGIN PRIVATE KEY-----\nMIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgSpWgcOfw2zF+mBlQ\nEQDV3NmMIgNKmkqhRbj+1O09HnChRANCAATVMXnEZarqfONtJePVgI5FNWowlt7j\nu2hN73lN0kPhiFrK2bOEvH7uag7RzgjfJKKSY+gEO+GzmEN0fNKTVti/\n-----END PRIVATE KEY-----\n",
+      "publicDerB64": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE1TF5xGWq6nzjbSXj1YCORTVqMJbe47toTe95TdJD4YhaytmzhLx+7moO0c4I3ySikmPoBDvhs5hDdHzSk1bYvw==",
+      "role": "wrong"
+    },
+    {
+      "kid": "fail-es256",
+      "alg": "ES256",
+      "use": "sig",
+      "purpose": "fail: public part is in failJWKS",
+      "privateJwk": {
+        "use": "sig",
+        "kty": "EC",
+        "kid": "fail-es256",
+        "crv": "P-256",
+        "alg": "ES256",
+        "x": "s7Fyb8OgbdVG5-tcTWZX7nvkcy-_Em-VeWEejvXpkV0",
+        "y": "rPCkLL0-oZojOQtzSPHSTWMAhfg_XYRy-7HQK-m_SRg",
+        "d": "5q5XBJe3adDRJ0PjIM5f-kMF-k3a19lajCjukzvl5yo"
+      },
+      "privatePem": "-----BEGIN PRIVATE KEY-----\nMIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQg5q5XBJe3adDRJ0Pj\nIM5f+kMF+k3a19lajCjukzvl5yqhRANCAASzsXJvw6Bt1Ubn61xNZlfue+RzL78S\nb5V5YR6O9emRXazwpCy9PqGaIzkLc0jx0k1jAIX4P12Ecvux0Cvpv0kY\n-----END PRIVATE KEY-----\n",
+      "publicDerB64": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEs7Fyb8OgbdVG5+tcTWZX7nvkcy+/Em+VeWEejvXpkV2s8KQsvT6hmiM5C3NI8dJNYwCF+D9dhHL7sdAr6b9JGA==",
+      "role": "fail"
+    },
+    {
+      "kid": "test-a256gcmkw",
+      "alg": "A256GCMKW",
+      "use": "enc",
+      "purpose": "valid: public part is in passJWKS",
+      "privateJwk": {
+        "use": "enc",
+        "kty": "oct",
+        "kid": "test-a256gcmkw",
+        "alg": "A256GCMKW",
+        "k": "yBHwXQr9wfV7T2fphzDZ3zwtX3oarqIXCazy-9y3CBw"
+      },
+      "secretHex": "c811f05d0afdc1f57b4f67e98730d9df3c2d5f7a1aaea21709acf2fbdcb7081c",
+      "role": "valid"
+    },
+    {
+      "kid": "test-a256gcmkw",
+      "alg": "A256GCMKW",
+      "use": "enc",
+      "purpose": "wrong: same kid/alg as the valid key but NOT in config, use for invalid-signature cases",
+      "privateJwk": {
+        "use": "enc",
+        "kty": "oct",
+        "kid": "test-a256gcmkw",
+        "alg": "A256GCMKW",
+        "k": "TDct1WmG1yCKSzt_MkyhWjs1JwNCeAJ5Qq7rJORGKbE"
+      },
+      "secretHex": "4c372dd56986d7208a4b3b7f324ca15a3b3527034278027942aeeb24e44629b1",
+      "role": "wrong"
+    },
+    {
+      "kid": "fail-a256gcmkw",
+      "alg": "A256GCMKW",
+      "use": "enc",
+      "purpose": "fail: public part is in failJWKS",
+      "privateJwk": {
+        "use": "enc",
+        "kty": "oct",
+        "kid": "fail-a256gcmkw",
+        "alg": "A256GCMKW",
+        "k": "nBRGSUYgQrWg_qm5iy-80Sab08ODc5XFARz_KPTkdKQ"
+      },
+      "secretHex": "9c144649462042b5a0fea9b98b2fbcd1269bd3c3837395c5011cff28f4e474a4",
+      "role": "fail"
+    },
+    {
+      "kid": "device-es256",
+      "alg": "ES256",
+      "use": "sig",
+      "purpose": "device key: put publicDerB64 into the 'ipk' claim and sign HTTP messages with privatePem",
+      "privateJwk": {
+        "use": "sig",
+        "kty": "EC",
+        "kid": "device-es256",
+        "crv": "P-256",
+        "alg": "ES256",
+        "x": "6UcDUJxypxaetvIi2WGXUzTP8qB8dc_m9hCbXH_q_q0",
+        "y": "Q3WJaB-1khUa4TvAjwjoxa5aCAy5ofSzYSa5loPWg8k",
+        "d": "O-i_ikwcwKShhalTLPG446a51mHzzl-1kZZONsMJnxc"
+      },
+      "privatePem": "-----BEGIN PRIVATE KEY-----\nMIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgO+i/ikwcwKShhalT\nLPG446a51mHzzl+1kZZONsMJnxehRANCAATpRwNQnHKnFp628iLZYZdTNM/yoHx1\nz+b2EJtcf+r+rUN1iWgftZIVGuE7wI8I6MWuWggMuaH0s2EmuZaD1oPJ\n-----END PRIVATE KEY-----\n",
+      "publicDerB64": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE6UcDUJxypxaetvIi2WGXUzTP8qB8dc/m9hCbXH/q/q1DdYloH7WSFRrhO8CPCOjFrloIDLmh9LNhJrmWg9aDyQ==",
+      "role": "device"
+    }
+  ]
+}
