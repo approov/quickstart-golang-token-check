@@ -1,0 +1,19 @@
+# secrets
+# .env
+# .env.example
+
+# version control
+.git
+.gitignore
+.github
+
+# approov config
+# approov-config.json
+.config
+
+# OS generated files
+.DS_Store
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db

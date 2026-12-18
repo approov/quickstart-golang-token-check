@@ -32,7 +32,7 @@ var AccountSigningSecret []byte = nil
 type ApproovConfig struct {
 	DefaultPassJWKS JWKS           `json:"defaultPassJWKS"`
 	PassJWKS        JWKS           `json:"passJWKS"`
-	FailJWKS        JWKS           `json: failJWKS`
+	FailJWKS        JWKS           `json:"failJWKS"`
 	Apis            map[string]API `json:"apis"`
 }
 
@@ -96,6 +96,8 @@ type EndpointPolicy struct {
 	ContentDigest         bool     // True if content digest is required
 	RequireAccountSigning bool     // True if account message signing is required
 	AccountSigningLabel   string   // The label to look for in the Signature-Input header, "account" by default, most be lower case
+	AnnotateMode          bool     // Don't skip Approov checks, but pass any fail checks, and add logs into approov-result header as base64url, read more in README.md. Inherited by all routes when set in the default policy
+	OutputError           bool     // Output reason when request don't pass checks. Inherited by all routes when set in the default policy
 }
 
 // SecurityManager holds the compiled routes and the fallback default
@@ -128,7 +130,7 @@ func MiddlewareGIN(config ApproovConfig, sm *SecurityManager) gin.HandlerFunc {
 		//get policy
 		policy := sm.GetPolicy(c.Request.Method, c.Request.URL.Path)
 		var approov_result *ApproovResult
-		if AnnotateMode {
+		if policy.AnnotateMode {
 			approov_result = &ApproovResult{TokenResult: "NOT_REQUIRED",
 				TokenVerification:           nil,
 				BindnigResult:               "NOT_REQUIRED",
@@ -139,8 +141,9 @@ func MiddlewareGIN(config ApproovConfig, sm *SecurityManager) gin.HandlerFunc {
 
 		// if public skip approov verification
 		if policy.Public {
-			if AnnotateMode {
+			if policy.AnnotateMode {
 				approov_result_bytes, _ := json.Marshal(approov_result)
+				c.Request.Header.Del("approov-result")
 				c.Request.Header.Add("approov-result", base64.StdEncoding.EncodeToString(approov_result_bytes))
 			}
 			c.Next()
@@ -150,16 +153,16 @@ func MiddlewareGIN(config ApproovConfig, sm *SecurityManager) gin.HandlerFunc {
 		tokenStr := c.GetHeader("Approov-Token")
 
 		claims, err := verifyApproovToken(tokenStr, config, time.Now().UTC())
-		if AnnotateMode {
+		if policy.AnnotateMode {
 			approov_result.TokenResult = "PASS"
 			approov_result.TokenVerification = claims
 		}
 		if err != nil {
-			if OutputError {
+			if policy.OutputError {
 				fmt.Printf("Approov token verification failed: %v\n", err)
 			}
-			if AnnotateMode {
-				approov_result := ApproovResult{
+			if policy.AnnotateMode {
+				approov_result = &ApproovResult{
 					TokenResult:                 err.Error(),
 					TokenVerification:           claims,
 					BindnigResult:               "SKIPPED",
@@ -169,6 +172,7 @@ func MiddlewareGIN(config ApproovConfig, sm *SecurityManager) gin.HandlerFunc {
 				}
 				if err != errFAIL {
 					approov_result_bytes, _ := json.Marshal(approov_result)
+					c.Request.Header.Del("approov-result")
 					c.Request.Header.Add("approov-result", base64.StdEncoding.EncodeToString(approov_result_bytes))
 					c.Next()
 					return
@@ -181,106 +185,14 @@ func MiddlewareGIN(config ApproovConfig, sm *SecurityManager) gin.HandlerFunc {
 
 		}
 		norm_r := TransformRequestGIN(c)
-		if len(policy.BindingHeaders) > 0 {
-			ok, err := VerifyBinding(claims, norm_r, policy.BindingHeaders)
-			if AnnotateMode {
-				approov_result.BindnigResult = "PASS"
-			}
-			if !ok {
-				if OutputError {
-					fmt.Printf("Approov token verification failed: %v\n", err)
-				}
-				if AnnotateMode {
-					approov_result.BindnigResult = err.Error()
-					if err != errFAIL {
-						approov_result_bytes, _ := json.Marshal(approov_result)
-						c.Request.Header.Add("approov-result", base64.StdEncoding.EncodeToString(approov_result_bytes))
-						c.Next()
-						return
-					}
-				} else {
-					// create a json response with the error message
-					c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "Unauthorized"})
-					return
-				}
-			}
-		}
-		if policy.RequireInstallSigning {
-			ok, err := VerifyMessageSigning(claims, norm_r, policy.InstallSigningLabel)
-			if AnnotateMode {
-				approov_result.InstallMessageSigningResult = "PASS"
-			}
-			if !ok {
-				if OutputError {
-					fmt.Printf("Approov token verification failed: %v\n", err)
-				}
-				if AnnotateMode {
-					approov_result.InstallMessageSigningResult = err.Error()
-					if err != errFAIL {
-						approov_result_bytes, _ := json.Marshal(approov_result)
-						c.Request.Header.Add("approov-result", base64.StdEncoding.EncodeToString(approov_result_bytes))
-						c.Next()
-						return
-					}
-				} else {
-					// create a json response with the error message
-					c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "Unauthorized"})
-					return
-				}
-			}
-		}
-		if policy.RequireAccountSigning {
-			ok, err := VerifyAccountMessageSigning(claims, norm_r, policy.AccountSigningLabel)
-			if AnnotateMode {
-				approov_result.AccountMessageSigningResult = "PASS"
-			}
-			if !ok {
-				if OutputError {
-					fmt.Printf("Approov token verification failed: %v\n", err)
-				}
-				if AnnotateMode {
-					approov_result.AccountMessageSigningResult = err.Error()
-					if err != errFAIL {
-						approov_result_bytes, _ := json.Marshal(approov_result)
-						c.Request.Header.Add("approov-result", base64.StdEncoding.EncodeToString(approov_result_bytes))
-						c.Next()
-						return
-					}
-				} else {
-					// create a json response with the error message
-					c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "Unauthorized"})
-					return
-				}
-			}
-		}
-
-		if policy.ContentDigest {
-			ok, err := ContentDigestMatch(norm_r)
-			if AnnotateMode {
-				approov_result.ContentDigest = "PASS"
-			}
-			if !ok {
-				if OutputError {
-					fmt.Printf("Approov token verification failed: %v\n", err)
-				}
-				if AnnotateMode {
-					approov_result.ContentDigest = err.Error()
-					if err != errFAIL {
-						approov_result_bytes, _ := json.Marshal(approov_result)
-						c.Request.Header.Add("approov-result", base64.StdEncoding.EncodeToString(approov_result_bytes))
-						c.Next()
-						return
-					}
-				} else {
-					// create a json response with the error message
-					c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "Unauthorized"})
-					return
-				}
-			}
-		}
-		if AnnotateMode {
-			approov_result_bytes, _ := json.Marshal(approov_result)
-			c.Request.Header.Add("approov-result", base64.StdEncoding.EncodeToString(approov_result_bytes))
+		pass, approov_result_header := approov_result.UniversalMiddleware(policy, *norm_r, claims)
+		if !pass {
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "Unauthorized"})
+			return
+		} else if policy.AnnotateMode {
+			c.Request.Header.Del("approov-result")
+			c.Request.Header.Add("approov-result", approov_result_header)
+			c.Next()
 		}
 		c.Next()
 	}
@@ -355,9 +267,7 @@ func TransformRequest(r *http.Request) *UniversalRequest {
 	return universalReq
 }
 
-// initialise the middleware
 func Middleware(config ApproovConfig, sm *SecurityManager) func(http.Handler) http.Handler {
-
 	// middleware
 	return func(next http.Handler) http.Handler {
 		// return a handler function that verifies the Approov token
@@ -365,7 +275,7 @@ func Middleware(config ApproovConfig, sm *SecurityManager) func(http.Handler) ht
 			// check if the approov token in the request header is valid
 			policy := sm.GetPolicy(r.Method, r.URL.Path)
 			var approov_result *ApproovResult
-			if AnnotateMode {
+			if policy.AnnotateMode {
 				approov_result = &ApproovResult{TokenResult: "NOT_REQUIRED",
 					TokenVerification:           nil,
 					BindnigResult:               "NOT_REQUIRED",
@@ -374,8 +284,9 @@ func Middleware(config ApproovConfig, sm *SecurityManager) func(http.Handler) ht
 					ContentDigest:               "NOT_REQUIRED"}
 			}
 			if policy.Public {
-				if AnnotateMode {
+				if policy.AnnotateMode {
 					approov_result_bytes, _ := json.Marshal(approov_result)
+					r.Header.Del("approov-result")
 					r.Header.Add("approov-result", base64.StdEncoding.EncodeToString(approov_result_bytes))
 				}
 				// if the endpoint is public, skip the approov token verification
@@ -386,16 +297,16 @@ func Middleware(config ApproovConfig, sm *SecurityManager) func(http.Handler) ht
 			tokenStr := r.Header.Get("Approov-Token")
 			// check if token valid
 			claims, err := verifyApproovToken(tokenStr, config, time.Now().UTC())
-			if AnnotateMode {
+			if policy.AnnotateMode {
 				approov_result.TokenResult = "PASS"
 				approov_result.TokenVerification = claims
 			}
 			if err != nil {
 				// log the error
-				if OutputError {
+				if policy.OutputError {
 					log.Printf("Approov token verification failed: %v\n", err)
 				}
-				if AnnotateMode {
+				if policy.AnnotateMode {
 					approov_result = &ApproovResult{
 						TokenResult:                 err.Error(),
 						TokenVerification:           claims,
@@ -406,6 +317,7 @@ func Middleware(config ApproovConfig, sm *SecurityManager) func(http.Handler) ht
 					}
 					if err != errFAIL {
 						approov_result_bytes, _ := json.Marshal(approov_result)
+						r.Header.Del("approov-result")
 						r.Header.Add("approov-result", base64.StdEncoding.EncodeToString(approov_result_bytes))
 						next.ServeHTTP(w, r)
 						return
@@ -419,129 +331,128 @@ func Middleware(config ApproovConfig, sm *SecurityManager) func(http.Handler) ht
 
 			}
 			norm_r := TransformRequest(r)
-			//check token-binding
-			if len(policy.BindingHeaders) > 0 {
-				ok, err := VerifyBinding(claims, norm_r, policy.BindingHeaders)
-				if AnnotateMode {
-					approov_result.BindnigResult = "PASS"
-				}
-				fmt.Println("token bindnig err: ", err)
-				if !ok {
-					// log the error
-					if OutputError {
-						log.Printf("Approov token binding failed: %v\n", err)
-					}
-					if AnnotateMode {
-						approov_result.BindnigResult = err.Error()
-						approov_result.AccountMessageSigningResult = "SKIPPED"
-						approov_result.InstallMessageSigningResult = "SKIPPED"
-						approov_result.ContentDigest = "SKIPPED"
-						if err != errFAIL {
-							approov_result_bytes, _ := json.Marshal(approov_result)
-							r.Header.Add("approov-result", base64.StdEncoding.EncodeToString(approov_result_bytes))
-							next.ServeHTTP(w, r)
-							return
-						}
-					} else {
-						// create a json response with the error message
-						w.Header().Set("Content-Type", "application/json")
-						w.WriteHeader(http.StatusUnauthorized)
-						return
-					}
-				}
+			pass, approov_result_header := approov_result.UniversalMiddleware(policy, *norm_r, claims)
+			if policy.AnnotateMode {
+				r.Header.Del("approov-result")
+				r.Header.Add("approov-result", approov_result_header)
+				next.ServeHTTP(w, r)
+			} else if !pass {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			} else {
+				next.ServeHTTP(w, r)
 			}
-			// account signature
-			if policy.RequireAccountSigning {
-				ok, err := VerifyAccountMessageSigning(claims, norm_r, policy.AccountSigningLabel)
-				if AnnotateMode {
-					approov_result.AccountMessageSigningResult = "PASS"
-				}
-				if !ok {
-					// log the error
-					if OutputError {
-						log.Printf("Approov Account Message Signing verification failed: %v\n", err)
-					}
-					if AnnotateMode {
-						approov_result.AccountMessageSigningResult = err.Error()
-						approov_result.InstallMessageSigningResult = "SKIPPED"
-						approov_result.ContentDigest = "SKIPPED"
-						if err != errFAIL {
-							approov_result_bytes, _ := json.Marshal(approov_result)
-							r.Header.Add("approov-result", base64.StdEncoding.EncodeToString(approov_result_bytes))
-							next.ServeHTTP(w, r)
-							return
-						}
-					} else {
-						// create a json response with the error message
-						w.Header().Set("Content-Type", "application/json")
-						w.WriteHeader(http.StatusUnauthorized)
-						return
-					}
-				}
-			}
-			// check the message signing
-			if policy.RequireInstallSigning {
-				ok, err := VerifyMessageSigning(claims, norm_r, policy.InstallSigningLabel)
-				if AnnotateMode {
-					approov_result.InstallMessageSigningResult = "PASS"
-				}
-				if !ok {
-					// log the error
-					if OutputError {
-						log.Printf("Approov Install Message Signing verification failed: %v\n", err)
-					}
-					if AnnotateMode {
-						approov_result.InstallMessageSigningResult = err.Error()
-						approov_result.ContentDigest = "SKIPPED"
-						if err != errFAIL {
-							approov_result_bytes, _ := json.Marshal(approov_result)
-							r.Header.Add("approov-result", base64.StdEncoding.EncodeToString(approov_result_bytes))
-							next.ServeHTTP(w, r)
-							return
-						}
-					} else {
-						// create a json response with the error message
-						w.Header().Set("Content-Type", "application/json")
-						w.WriteHeader(http.StatusUnauthorized)
-						return
-					}
-				}
-			}
-			// check the content digest
-			if policy.ContentDigest {
-				ok, err := ContentDigestMatch(norm_r)
-				if AnnotateMode {
-					approov_result.ContentDigest = "PASS"
-				}
-				if !ok {
-					// log the error
-					if OutputError {
-						log.Printf("Content-Digest verification failed: %v\n", err)
-					}
-					if AnnotateMode {
-						approov_result.ContentDigest = err.Error()
-						if err != errFAIL {
-							approov_result_bytes, _ := json.Marshal(approov_result)
-							r.Header.Add("approov-result", base64.StdEncoding.EncodeToString(approov_result_bytes))
-							next.ServeHTTP(w, r)
-							return
-						}
-					} else {
-						// create a json response with the error message
-						w.Header().Set("Content-Type", "application/json")
-						w.WriteHeader(http.StatusUnauthorized)
-						return
-					}
-				}
-			}
-			// continue the handler chain
-			if AnnotateMode {
-				approov_result_bytes, _ := json.Marshal(approov_result)
-				r.Header.Add("approov-result", base64.StdEncoding.EncodeToString(approov_result_bytes))
-			}
-			next.ServeHTTP(w, r)
+
 		})
 	}
+}
+
+// universal middleware which checks token binding, double token binding, install message signing, account message signing and content digest
+func (approov_result *ApproovResult) UniversalMiddleware(policy EndpointPolicy, norm_r UniversalRequest, claims map[string]any) (bool, string) {
+	// check token binding
+	if len(policy.BindingHeaders) > 0 {
+		ok, err := VerifyBinding(claims, &norm_r, policy.BindingHeaders)
+		if policy.AnnotateMode {
+			approov_result.BindnigResult = "PASS"
+		}
+		if !ok {
+			// log the error
+			if policy.OutputError {
+				log.Printf("Approov token binding failed: %v\n", err)
+			}
+			if policy.AnnotateMode {
+				approov_result.BindnigResult = err.Error()
+				approov_result.AccountMessageSigningResult = "SKIPPED"
+				approov_result.InstallMessageSigningResult = "SKIPPED"
+				approov_result.ContentDigest = "SKIPPED"
+				if err != errFAIL {
+					approov_result_bytes, _ := json.Marshal(approov_result)
+					return false, base64.StdEncoding.EncodeToString(approov_result_bytes)
+				}
+			} else {
+				// create a json response with the error message
+				return false, ""
+			}
+		}
+	}
+	// check account message signing
+	if policy.RequireAccountSigning {
+		ok, err := VerifyAccountMessageSigning(claims, &norm_r, policy.AccountSigningLabel)
+		if policy.AnnotateMode {
+			approov_result.AccountMessageSigningResult = "PASS"
+		}
+		if !ok {
+			// log the error
+			if policy.OutputError {
+				log.Printf("Approov Account Message Signing verification failed: %v\n", err)
+			}
+			if policy.AnnotateMode {
+				approov_result.AccountMessageSigningResult = err.Error()
+				approov_result.InstallMessageSigningResult = "SKIPPED"
+				approov_result.ContentDigest = "SKIPPED"
+				if err != errFAIL {
+					approov_result_bytes, _ := json.Marshal(approov_result)
+					return false, base64.StdEncoding.EncodeToString(approov_result_bytes)
+				}
+			} else {
+				// create a json response with the error message
+				return false, ""
+			}
+		}
+	}
+	// check the message signing
+	if policy.RequireInstallSigning {
+		ok, err := VerifyMessageSigning(claims, &norm_r, policy.InstallSigningLabel)
+		if policy.AnnotateMode {
+			approov_result.InstallMessageSigningResult = "PASS"
+		}
+		if !ok {
+			// log the error
+			if policy.OutputError {
+				log.Printf("Approov Install Message Signing verification failed: %v\n", err)
+			}
+			if policy.AnnotateMode {
+				approov_result.InstallMessageSigningResult = err.Error()
+				approov_result.ContentDigest = "SKIPPED"
+				if err != errFAIL {
+					approov_result_bytes, _ := json.Marshal(approov_result)
+					return false, base64.StdEncoding.EncodeToString(approov_result_bytes)
+				}
+			} else {
+				// create a json response with the error message
+				return false, ""
+			}
+		}
+	}
+	// check the content digest
+	if policy.ContentDigest {
+		ok, err := ContentDigestMatch(&norm_r)
+		if policy.AnnotateMode {
+			approov_result.ContentDigest = "PASS"
+		}
+		if !ok {
+			// log the error
+			if policy.OutputError {
+				log.Printf("Content-Digest verification failed: %v\n", err)
+			}
+			if policy.AnnotateMode {
+				approov_result.ContentDigest = err.Error()
+				if err != errFAIL {
+					approov_result_bytes, _ := json.Marshal(approov_result)
+					return false, base64.StdEncoding.EncodeToString(approov_result_bytes)
+				}
+			} else {
+				// create a json response with the error message
+				return false, ""
+			}
+		}
+	}
+	if policy.AnnotateMode {
+		approov_result_bytes, _ := json.Marshal(approov_result)
+		return true, base64.StdEncoding.EncodeToString(approov_result_bytes)
+	}
+	return true, ""
 }
 
 // binding check
@@ -558,20 +469,26 @@ func VerifyBinding(claims map[string]any, r *UniversalRequest, bindingHeader []s
 	return true, nil
 }
 
-// enable output error
-func EnableOutputError() {
-	OutputError = true
-}
+// check is policy empty or not
+func IsPolicyEmpty(policy EndpointPolicy) bool {
+	if !policy.Public &&
+		!policy.ContentDigest &&
+		!policy.RequireInstallSigning &&
+		!policy.RequireAccountSigning &&
+		!policy.AnnotateMode &&
+		!policy.OutputError &&
+		len(policy.BindingHeaders) == 0 {
+		return true
+	}
 
-func AnnotateModeEnable() {
-	log.Println("Annotation mode is ON")
-	AnnotateMode = true
+	return false
 }
 
 // policy setting, use defaulPolicy = true for default settings for all endpoints (only approov token requiment)
-func NewPolicyManager(settings EndpointPolicy, defaulPolicy bool) *SecurityManager {
+func NewPolicyManager(settings EndpointPolicy) *SecurityManager {
 	// Check if settings was left uninitialized / empty
-	if defaulPolicy {
+
+	if IsPolicyEmpty(settings) {
 		{
 			settings = EndpointPolicy{
 				RequireInstallSigning: false,     // Only approval / signing required
@@ -579,6 +496,8 @@ func NewPolicyManager(settings EndpointPolicy, defaulPolicy bool) *SecurityManag
 				Public:                false,     // Defaults to false
 				BindingHeaders:        nil,       // Defaults to nil
 				ContentDigest:         false,     // Defaults to false
+				AnnotateMode:          false,     // Defaults to false
+				OutputError:           false,     // Defaults to false
 				InstallSigningLabel:   "install", // signing label
 				AccountSigningLabel:   "account", // account signing label
 			}
@@ -600,30 +519,8 @@ func NewPolicyManager(settings EndpointPolicy, defaulPolicy bool) *SecurityManag
 }
 
 func (sm *SecurityManager) AddMultipleRoutes(method string, paths []string, policy EndpointPolicy) {
-	m := strings.ToUpper(strings.TrimSpace(method))
-	if m == "" {
-		m = "*" // any method
-	}
 	for _, p := range paths {
-		p = strings.TrimSpace(p)
-		if !strings.HasPrefix(p, "/") {
-			panic("approov: path must start with a leading slash")
-		}
-		// the policy cannot be public and require binding/signing at the same time
-		if policy.Public && (len(policy.BindingHeaders) > 0 || policy.RequireInstallSigning || policy.ContentDigest) {
-			panic("approov: route cannot be public and require binding/signing")
-		}
-		if policy.RequireInstallSigning && policy.InstallSigningLabel == "" {
-			policy.InstallSigningLabel = "install"
-		}
-		if policy.RequireAccountSigning && (len(AccountSigningSecret) == 0) {
-			panic("approov: account signing is required but the account signing secret is not set, please add it")
-		}
-		if policy.RequireAccountSigning && policy.AccountSigningLabel == "" {
-			policy.AccountSigningLabel = "account"
-		}
-		route := Route{Method: m, Path: strings.ToLower(p)}
-		sm.routes[route] = policy
+		sm.AddRoute(method, p, policy)
 
 	}
 }
@@ -654,6 +551,9 @@ func (sm *SecurityManager) AddRoute(method string, path string, policy EndpointP
 	if policy.RequireAccountSigning && policy.AccountSigningLabel == "" {
 		policy.AccountSigningLabel = "account"
 	}
+	// flags enabled in the default policy apply to every route
+	policy.AnnotateMode = policy.AnnotateMode || sm.defaultPolicy.AnnotateMode
+	policy.OutputError = policy.OutputError || sm.defaultPolicy.OutputError
 	// create a route
 	route := Route{Method: m, Path: strings.ToLower(p)}
 	sm.routes[route] = policy

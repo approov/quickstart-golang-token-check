@@ -65,18 +65,15 @@ func startServer() {
 		httpPort = "8088"
 	}
 	config := approov.InitDotEnv()
-
-	policy := approov.NewPolicyManager(approov.EndpointPolicy{}, true)
+	policy := approov.NewPolicyManager(approov.EndpointPolicy{})
+	// config := approov.Init("./test/test-approov-config.json")
+	// approov.SetAccountSigningSecret("Z0J3RGlINXNlR0pKSFZIRTM5ZU1wUXl0YU1OWXpHZFI=")
 	policy.AddMultipleRoutes("GET", []string{"/unprotected", "/approov-state"}, approov.EndpointPolicy{Public: true})
 	policy.AddRoute("GET", "/token-binding", approov.EndpointPolicy{BindingHeaders: []string{"Authorization"}})
 	policy.AddRoute("GET", "/token-double-binding", approov.EndpointPolicy{BindingHeaders: []string{"Authorization", "SessionId"}})
 	policy.AddRoute("*", "/message-signing", approov.EndpointPolicy{RequireInstallSigning: true})
 	policy.AddRoute("POST", "/content-digest", approov.EndpointPolicy{ContentDigest: true})
 	policy.AddRoute("GET", "/account-message-signing", approov.EndpointPolicy{RequireAccountSigning: true})
-
-	// output errors
-	// approov.EnableOutputError()
-	// approov.AnnotateModeEnable()
 
 	log.Println("Server listening on http://localhost:" + httpPort)
 
@@ -104,7 +101,7 @@ func main() {
 	http.HandleFunc("/token-binding", approovTokenBindingHandler)
 	http.HandleFunc("/token-double-binding", approovTokenDoubleBindingHandler)
 	http.HandleFunc("/message-signing", messageSigningHandler)
-	http.HandleFunc("/content-digest", contentDigestHandler)
+	http.HandleFunc("POST /content-digest", contentDigestHandler)
 	http.HandleFunc("/account-message-signing", accountMessageSigningHandler)
 
 	startServer()
