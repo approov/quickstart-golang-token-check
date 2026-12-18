@@ -1,19 +1,23 @@
-# secrets
-# .env
-# .env.example
-
-# version control
+# VCS and editor metadata
 .git
 .gitignore
-.github
-
-# approov config
-# approov-config.json
-.config
-
-# OS generated files
+.dockerignore
 .DS_Store
-.Spotlight-V100
-.Trashes
-ehthumbs.db
-Thumbs.db
+.idea/
+.local/
+
+# Secrets and local environment files
+.env
+.env.*
+!.env.example
+
+# Local test artifacts
+.config/
+*.log
+
+# Build/test outputs
+bin/
+dist/
+out/
+coverage.out
+*.test
