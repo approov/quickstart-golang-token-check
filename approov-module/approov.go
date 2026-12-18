@@ -705,9 +705,14 @@ func findKeySet(config ApproovConfig, kid string, alg string, passKey bool) []JW
 	}
 
 	var found []JWK
-	for _, keys := range sets {
+	for i, keys := range sets {
+		isDefault := passKey && ((kid != "" && i == 1) || kid == "")
+		want := kid
+		if isDefault && kid != "" {
+			want = kid + "_" + alg
+		}
 		for _, k := range keys {
-			if kid != "" && k.Kid != kid {
+			if kid != "" && k.Kid != want {
 				continue
 			}
 			if k.Alg != alg {
@@ -717,6 +722,7 @@ func findKeySet(config ApproovConfig, kid string, alg string, passKey bool) []JW
 		}
 	}
 	return found
+
 }
 
 var allowedSigningAlgs = map[string]bool{
